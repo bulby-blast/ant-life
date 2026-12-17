@@ -17,7 +17,7 @@ class PausePanel extends StatelessWidget {
   @override
   Widget build(
     BuildContext context,
-  ) => GamePanel(celebrate ? 'Colony complete!' : 'Game paused', [
+  ) => GamePanel(celebrate ? '25 ants hatched!' : 'Game paused', [
     if (celebrate) ...[
       const Icon(Icons.emoji_events_rounded, color: gold, size: 80),
       Text(
@@ -30,7 +30,7 @@ class PausePanel extends StatelessWidget {
     Text('${game.name}  •  ${game.species.title}', style: label(19, mint)),
     const SizedBox(height: 10),
     Text(
-      '${game.ants.length - 1} / ${Colony.goal} ants hatched',
+      '${game.hatched} hatched  •  ${game.queens.length} queens',
       style: label(21),
     ),
     const SizedBox(height: 22),

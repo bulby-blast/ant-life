@@ -6,6 +6,9 @@ enum Insect {
   beetle('Beetle', 1, 4, 2, false),
   scout('Wild ant', 1, 3, 1, false),
   raider('Raider ant', 3, 10, 4, true),
+  ladybird('Ladybird', 1, 5, 3, false),
+  caterpillar('Caterpillar', 2, 8, 5, false),
+  spider('Jumping spider', 4, 16, 6, true),
   roach('Cockroach', 10, 42, 10, true);
 
   const Insect(
@@ -21,9 +24,11 @@ enum Insect {
 }
 
 class Visitor {
-  Visitor(this.kind, this.fromRight) : hp = kind.strength;
+  Visitor(this.kind, this.fromRight, {this.origin = 600, this.z = 0})
+    : hp = kind.strength;
   final Insect kind;
   final bool fromRight;
+  final double origin, z;
   int hp;
   int age = 0;
   String get name => kind.title;
@@ -31,7 +36,7 @@ class Visitor {
   bool get large => kind == Insect.roach;
 
   // Each shuffled round contains every visitor, starting with small prey.
-  factory Visitor.spawn(int seed, int visit) {
+  factory Visitor.spawn(int seed, int visit, Spot origin) {
     final random = Random(seed + visit);
     final round = Insect.values.toList()
       ..shuffle(Random(seed + (visit - 1) ~/ Insect.values.length));
@@ -42,20 +47,23 @@ class Visitor {
       );
     }
     final kind = round[(visit - 1) % round.length];
-    return Visitor(kind, random.nextBool());
+    return Visitor(kind, random.nextBool(), origin: origin.x, z: origin.z);
   }
 
   Spot get at {
     final distance = max(0, (age - 390).abs() - 195) * 3.3;
-    return Spot(600 + (fromRight ? 1 : -1) * (110 + distance), surface.y);
+    return ground(origin + (fromRight ? 1 : -1) * (110 + distance), z);
   }
 }
 
 class Shot {
   Shot(this.start, this.target);
+  static const flight = 12;
+  static const splash = 15;
   final Spot start, target;
   int age = 0;
-  double get fraction => min(1, age / 12);
-  Spot get at =>
-      start + (target - start) * fraction - Spot(0, sin(pi * fraction) * 75);
+  Spot position(int frame) {
+    final t = (frame / flight).clamp(0.0, 1.0);
+    return start + (target - start) * t - Spot(0, sin(pi * t) * 65);
+  }
 }

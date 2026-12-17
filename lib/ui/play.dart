@@ -6,10 +6,12 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../art/camera.dart';
 import '../art/nest_scene.dart';
 import '../game/colony.dart';
 import '../game/nest.dart';
 import '../services/device.dart';
+import 'controls.dart';
 import 'hud.dart';
 import 'pause_panel.dart';
 import 'selection.dart';
@@ -36,6 +38,82 @@ class _PlayState extends State<Play>
   bool paused = false;
   bool inactive = false;
   int lastSave = 0;
+  late bool underground = game.queen.room >= 0;
+  late Ant follow = game.queen;
+  double yaw = 0;
+  double nestYaw = 0;
+  double digBearing = 0;
+  Spot get digDirection =>
+      Spot(sin(nestYaw + digBearing), 0, cos(nestYaw + digBearing));
+  double pitch = .38;
+  double zoom = 1;
+  double startZoom = 1;
+  Offset stick = Offset.zero;
+  bool steering = false;
+  Rival? watching;
+  bool defending = false;
+  Offset? lastDrag;
+
+  Camera _camera(Size size) {
+    if (underground) {
+      if (watching case final rival?) {
+        return Camera(
+          size,
+          rival.tunnels[1].at.above(20),
+          nestYaw + pi / 2,
+          (pitch + .75).clamp(.4, 1.46),
+          555 * zoom,
+          underground: true,
+        );
+      }
+      if (defending && game.invasion != null) {
+        final wave = game.invasion!;
+        final lead = wave.squad.firstOrNull;
+        final focus = lead != null && lead.room >= 0
+            ? lead.at
+            : game.center(wave.entry);
+        return Camera(
+          size,
+          focus.above(30),
+          nestYaw,
+          (pitch + .6).clamp(.4, 1.46),
+          700 * zoom,
+          underground: true,
+        );
+      }
+      final walking = follow.roaming && order == Order.select;
+      final overview =
+          order == Order.dig || game.capacity.skip(1).any((v) => v > 0);
+      final distance = overview
+          ? max(1210.0, 1470 * min(1.25, size.height / size.width))
+          : 480.0;
+      return Camera(
+        size,
+        walking
+            ? follow.at.above(22)
+            : follow.room >= starterSites.length
+            ? game.center(follow.room).above(25)
+            : overview
+            ? const Spot(600, 419)
+            : game.center(0).above(24),
+        nestYaw,
+        (pitch + .38).clamp(.28, 1.46),
+        (walking ? 680.0 : distance) * zoom,
+        underground: true,
+      );
+    }
+    final p = follow.room < 0 ? ground(follow.at.x, follow.at.z) : surface;
+    final distance = 410 * zoom;
+    final behind = Spot(sin(yaw), 0, cos(yaw));
+    var tilt = pitch;
+    // Lift the camera when the ground rises behind the ant.
+    while (tilt < 1.22) {
+      final eye = p - behind * (distance * cos(tilt));
+      if (p.y - 31 - distance * sin(tilt) < ground(eye.x, eye.z).y - 40) break;
+      tilt += .035;
+    }
+    return Camera(size, p.above(31), yaw, tilt, distance);
+  }
 
   @override
   void initState() {
@@ -71,7 +149,15 @@ class _PlayState extends State<Play>
     if (skip) return;
     final tick = game.tick;
     final reachedGoal = game.complete;
-    game.advance(delta * speed);
+    final direction = _steer();
+    game.advance(delta * speed, walkers: selection.ants, direction: direction);
+    if ((defending ||
+            (underground && (order == Order.aim || order == Order.attack))) &&
+        game.invasion == null) {
+      aim = null;
+      defending = false;
+      order = Order.select;
+    }
     if (order == Order.carry && !game.canCarry) order = Order.select;
     if (!reachedGoal && game.complete) {
       unawaited(_pause(celebrate: true));
@@ -85,15 +171,134 @@ class _PlayState extends State<Play>
     setState(() {});
   }
 
+  void _move(Spot target, {bool explore = true}) {
+    final team = selection.ants;
+    if (team.isEmpty || !game.move(team.toList(), target, explore: explore)) {
+      return;
+    }
+    follow = team.first;
+    defending = false;
+    order = Order.select;
+    aim = null;
+  }
+
+  double? _bearing() {
+    final keys = HardwareKeyboard.instance.logicalKeysPressed;
+    double axis(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
+        keys.contains(a) || keys.contains(b) ? 1 : 0;
+    final dx =
+        axis(LogicalKeyboardKey.keyD, LogicalKeyboardKey.arrowRight) -
+        axis(LogicalKeyboardKey.keyA, LogicalKeyboardKey.arrowLeft) +
+        stick.dx;
+    final dz =
+        axis(LogicalKeyboardKey.keyW, LogicalKeyboardKey.arrowUp) -
+        axis(LogicalKeyboardKey.keyS, LogicalKeyboardKey.arrowDown) -
+        stick.dy;
+    return dx * dx + dz * dz < .015 ? null : atan2(dx, dz);
+  }
+
+  Spot? _steer() {
+    final bearing = _bearing();
+    if (bearing == null) {
+      if (steering) {
+        for (final ant in selection.ants.where((a) => a.exploring)) {
+          game.move(
+            [ant],
+            ant.room < 0 ? ground(ant.at.x, ant.at.z) : surface,
+            explore: true,
+          );
+        }
+        steering = false;
+      }
+      return null;
+    }
+    if (selection.ants.isEmpty) return null;
+    watching = null;
+    defending = false;
+    final lead = selection.ants.first;
+    if (underground) {
+      if (game.capacity.first == 0) return null;
+      follow = lead;
+      if (order != Order.attack && order != Order.aim) order = Order.select;
+      digBearing = bearing;
+      if (lead.room < 0 && lead.path.lastOrNull != 0) {
+        game.move([lead], game.center(0));
+      }
+      return digDirection;
+    }
+    final direction = Spot(sin(yaw + bearing), 0, cos(yaw + bearing));
+    final ahead = (lead.room < 0 ? lead.at : surface) + direction * 600;
+    final target = ground(ahead.x, ahead.z);
+    if (!steering ||
+        !lead.exploring ||
+        (lead.job!.target! - target).magnitude > 30) {
+      final activeOrder = order;
+      _move(target);
+      if (activeOrder == Order.aim || activeOrder == Order.attack) {
+        order = activeOrder;
+      }
+    }
+    steering = true;
+    return null;
+  }
+
+  void _show(bool inside) {
+    steering = false;
+    digBearing = 0;
+    watching = null;
+    defending = false;
+    underground = inside;
+    if (inside) nestYaw = 0;
+    zoom = 1;
+    pitch = .38;
+    order = Order.select;
+    aim = null;
+    selection.cancel();
+  }
+
+  void _home() {
+    if (selection.ants.isEmpty) return;
+    game.returnHome(selection.ants);
+    follow = selection.ants.first;
+    selection.adding = false;
+    _show(game.capacity.first > 0);
+  }
+
+  void _deselect() {
+    // Stop direct steering, but let a team finish orders already given.
+    if (steering) {
+      for (final ant in selection.ants.where((a) => a.exploring)) {
+        game.move([ant], ant.at, explore: true);
+      }
+    }
+    steering = false;
+    stick = Offset.zero;
+    defending = false;
+    order = Order.select;
+    aim = null;
+    selection.cancel();
+    selection.adding = false;
+    selection.ants.clear();
+  }
+
   Future<void> _pause({bool map = false, bool celebrate = false}) async {
     if (paused) return;
     paused = true;
     _save();
     if (map) {
-      await Navigator.push<void>(
+      final nest = await Navigator.push<Rival>(
         context,
-        MaterialPageRoute(builder: (_) => WorldMap(game)),
+        MaterialPageRoute(
+          builder: (_) => WorldMap(
+            game,
+            onScout: (nest) {
+              _show(true);
+              watching = nest;
+            },
+          ),
+        ),
       );
+      if (mounted && nest != null) _visit(nest);
     } else {
       final exit = await showDialog<bool>(
         context: context,
@@ -112,7 +317,46 @@ class _PlayState extends State<Play>
     paused = false;
   }
 
+  void _visit(Rival nest) {
+    if (nest.captured) {
+      final recruit = game.recruitedQueen(nest);
+      selection.replace([recruit]);
+      follow = recruit;
+      _show(follow.room >= 0);
+    } else {
+      if (selection.ants.isEmpty) selection.replace([game.queen]);
+      follow = selection.ants.first;
+      final direction = nest.at - (follow.room < 0 ? follow.at : surface);
+      yaw = atan2(direction.x, direction.z);
+      game.raid(selection.ants, nest);
+      _show(false);
+    }
+  }
+
+  void _defend() {
+    if (selection.ants.isEmpty) selection.replace(game.ants);
+    game.defend(selection.ants);
+    follow = selection.ants.first;
+    _show(true);
+    defending = true;
+  }
+
+  void _tunnel() {
+    if (selection.ants.isEmpty) return;
+    if (watching != null) _show(true);
+    follow = selection.ants.first;
+    if (!underground) {
+      _show(true);
+      nestYaw = _bearing() == null ? pi / 2 - follow.heading : yaw;
+    }
+    digBearing = _bearing() ?? digBearing;
+    game.tunnel(follow, heading: pi / 2 - nestYaw - digBearing);
+    order = Order.select;
+    aim = null;
+  }
+
   void _action(ActionKey action) {
+    if (watching != null) _show(true);
     final team = selection.ants;
     aim = null;
     final previousOrder = order;
@@ -124,11 +368,17 @@ class _PlayState extends State<Play>
 
     switch (action) {
       case ActionKey.queen:
-        selection.replace([game.queen]);
+        final queens = game.queens.toList();
+        final current = team.length == 1 ? queens.indexOf(team.first) : -1;
+        follow = queens[(current + 1) % queens.length];
+        selection.replace([follow]);
+        _show(follow.room >= 0);
       case ActionKey.add:
         selection.adding = !selection.adding;
       case ActionKey.all:
         selection.replace(game.ants);
+      case ActionKey.clear:
+        _deselect();
       case ActionKey.free:
         for (final a in team) {
           game.release(a);
@@ -137,6 +387,7 @@ class _PlayState extends State<Play>
       case ActionKey.move:
         toggle(Order.move);
       case ActionKey.dig:
+        _show(true);
         if (game.slots == 0) {
           for (final ant in team) {
             game.dig(ant, 0);
@@ -145,6 +396,7 @@ class _PlayState extends State<Play>
           toggle(Order.dig);
         }
       case ActionKey.carry:
+        if (!underground) _show(true);
         toggle(Order.carry);
       case ActionKey.food:
       case ActionKey.water:
@@ -152,129 +404,346 @@ class _PlayState extends State<Play>
           game.gather(ant, action == ActionKey.food ? Duty.food : Duty.water);
         }
       case ActionKey.lay:
-        game.lay();
+        final mother = team.where(game.canLayWith).firstOrNull;
+        if (mother != null && game.lay(mother)) {
+          follow = mother;
+          if (!underground) _show(true);
+        }
       case ActionKey.attack:
-        if (team.isNotEmpty) game.attack(team);
+        if (team.isEmpty) return;
+        if (underground && game.invasion == null) _show(false);
+        toggle(Order.attack);
       case ActionKey.shoot:
+        if (underground && game.invasion == null) _show(false);
         toggle(Order.aim);
     }
   }
 
   bool get _add =>
       selection.adding || HardwareKeyboard.instance.isControlPressed;
-  Spot _spot(Offset p, Size size) =>
-      Spot(1200 * p.dx / size.width, 700 * p.dy / size.height);
-
-  void _touch(Offset tap, Size size) {
-    final pos = _spot(tap, size);
-    double distance(Spot target) => sqrt(
-      pow((target.x - pos.x) * size.width / 1200, 2) +
-          pow((target.y - pos.y) * size.height / 700, 2),
-    );
-    final room = sites.reduce(
-      (a, b) => distance(a.at) < distance(b.at) ? a : b,
-    );
-    final i = sites.indexOf(room);
-    final scale = min(size.width / 1200, size.height / 700);
-    final near = distance(room.at) < max(34, scale * 78);
-    final team = selection.ants;
-    switch (order) {
-      case Order.aim:
-        game.shoot(team, pos);
-        aim = null;
-      case Order.move:
-        if (!game.move(team.toList(), pos)) return;
-      case Order.carry:
-        if (!near || !game.canMoveTo(i)) return;
-        for (final ant in team) {
-          game.carry(ant, i);
-        }
-      case Order.dig:
-        if (!near) return;
-        for (final ant in team) {
-          game.dig(ant, i);
-        }
-      case Order.select:
-        final hitAnt = game.ants.any(
-          (a) => (tap - selection.body(a, size)).distance < max(25, scale * 42),
-        );
-        final command = !_add && team.isNotEmpty && !hitAnt;
-        if (command && near && game.slots == 0 && i == 0) {
-          for (final ant in team) {
-            game.dig(ant, 0);
-          }
-        } else if (command &&
-            game.bug != null &&
-            distance(game.bug!.at) < max(36, scale * 50)) {
-          game.attack(team);
-        } else if (command && distance(game.berries) < max(38, scale * 49)) {
-          _action(ActionKey.food);
-        } else if (command && distance(game.dew) < max(38, scale * 49)) {
-          _action(ActionKey.water);
-        } else {
-          selection.selectAt(tap, size, toggle: _add);
-        }
+  Rival? _flagAt(Offset tap, Camera cam) {
+    for (final nest in game.rivals) {
+      if (!cam.visible(nest.at, 130) || nest.at.distanceTo(cam.focus) >= 1650) {
+        continue;
+      }
+      final label = cam.screen(nest.flag.above(21));
+      if ((cam.fitsHillLabel(label) &&
+              Rect.fromCenter(
+                center: label,
+                width: 124,
+                height: 32,
+              ).contains(tap)) ||
+          (cam.screen(nest.at.above(42)) - tap).distance <
+              max(30, 71 * cam.focal / max(1.0, cam.project(nest.at).z))) {
+        return nest;
+      }
     }
+    return null;
+  }
+
+  bool _hit(Offset tap, Camera cam, Spot point, double radius) {
+    final depth = cam.project(point).z;
+    return depth > 8 &&
+        (cam.screen(point) - tap).distance <
+            max(27, radius * cam.focal / depth);
+  }
+
+  Ant? _foeAt(Offset tap, Camera cam) {
+    final foes = cam.underground
+        ? game.invasion?.squad ?? const <Ant>[]
+        : game.rivals
+              .where((r) => r.at.distanceTo(cam.focus) < 1650)
+              .expand((r) => r.defenders);
+    Ant? nearest;
+    var best = double.infinity;
+    for (final foe in foes) {
+      final p = foe.at.above(18);
+      if (!_hit(tap, cam, p, cam.underground ? 42 : 33)) continue;
+      final distance = (cam.screen(p) - tap).distance;
+      if (distance < best) {
+        nearest = foe;
+        best = distance;
+      }
+    }
+    return nearest;
+  }
+
+  Spot? _podAt(Offset tap, Camera cam) {
+    for (final (x, z) in cam.pods) {
+      final p = podCenter(x, z);
+      if (!game.openedPods.contains((x, z)) && _hit(tap, cam, p, 35)) return p;
+    }
+    return null;
+  }
+
+  bool _visitorAt(Offset tap, Camera cam) {
+    final bug = game.bug;
+    if (bug == null) return false;
+    final label = cam.screen(bug.at.above(bug.large ? 101 : 74));
+    return _hit(tap, cam, bug.at.above(24), bug.large ? 82 : 55) ||
+        Rect.fromCenter(center: label, width: 124, height: 32).contains(tap);
+  }
+
+  Spot? _aimAt(Offset tap, Camera cam) {
+    if (cam.underground) {
+      final foe = _foeAt(tap, cam);
+      if (foe != null) return foe.at.above(18);
+      final wave = game.invasion;
+      return wave == null ? null : cam.atDepth(tap, game.center(wave.entry).y);
+    }
+    if (_visitorAt(tap, cam)) return game.bug!.at.above(22);
+    final nest = _flagAt(tap, cam);
+    if (nest != null && !nest.captured) return nest.at.above(42);
+    return _foeAt(tap, cam)?.at.above(18) ??
+        _podAt(tap, cam) ??
+        cam.groundAt(tap);
+  }
+
+  void _attackAt(Offset tap, Camera cam) {
+    final team = selection.ants;
+    if (team.isEmpty) return;
+    final foe = _foeAt(tap, cam);
+    if (foe != null) {
+      game.strike(team, foe.at, foe: foe);
+    } else if (cam.underground) {
+      // Tap the entrance ring to intercept attackers still in their tunnel.
+      final wave = game.invasion;
+      if (wave == null || !_hit(tap, cam, game.center(wave.entry), 128)) return;
+      game.defend(team);
+    } else if (_visitorAt(tap, cam)) {
+      game.attack(team);
+    } else {
+      final nest = _flagAt(tap, cam);
+      if (nest != null && !nest.captured) {
+        game.raid(team, nest);
+      } else {
+        final point = _podAt(tap, cam) ?? cam.groundAt(tap);
+        if (point == null) return;
+        game.strike(team, point);
+      }
+    }
+    follow = team.first;
     order = Order.select;
   }
 
+  void _touch(Offset tap, Camera cam) {
+    if (watching != null) return;
+    final team = selection.ants;
+    if (order == Order.attack) {
+      _attackAt(tap, cam);
+      return;
+    }
+    if (order == Order.aim) {
+      final target = _aimAt(tap, cam);
+      if (target != null) game.shoot(team, target);
+      aim = null;
+      return;
+    }
+    if (order == Order.select && selection.selectAt(tap, cam, toggle: _add)) {
+      if (!_add) follow = team.first;
+      return;
+    }
+    if (_add || team.isEmpty) return;
+    if (underground) {
+      double distance(int i) => (cam.screen(game.center(i)) - tap).distance;
+      final choices = game.sites.asMap().keys.where(
+        (i) => game.capacity[i] > 0 || order == Order.dig && game.canDig(i),
+      );
+      if (choices.isEmpty) return;
+      final i = choices.reduce((a, b) => distance(a) < distance(b) ? a : b);
+      if (distance(i) >
+          max(30, cam.focal * 100 / max(1.0, cam.project(game.center(i)).z))) {
+        if (order == Order.select) team.clear();
+        return;
+      }
+      if (order == Order.dig || order == Order.carry) {
+        for (final ant in team) {
+          if (order == Order.dig) {
+            game.dig(ant, i);
+          } else {
+            game.carry(ant, i);
+          }
+        }
+        order = Order.select;
+      } else if (game.capacity[i] > 0) {
+        final center = game.center(i);
+        final point = cam.atDepth(tap, center.y);
+        _move(
+          point != null && point.distanceTo(center) < 100 ? point : center,
+          explore: false,
+        );
+      }
+      return;
+    }
+    bool near(Spot point) =>
+        cam.visible(point, 55) &&
+        (cam.screen(point.above(22)) - tap).distance <
+            max(28, 44 * cam.focal / max(1.0, cam.project(point).z));
+    if (order == Order.select) {
+      if (game.bug != null && near(game.bug!.at)) {
+        game.attack(team);
+        return;
+      }
+      final nest = _flagAt(tap, cam);
+      if (nest != null) {
+        _visit(nest);
+        return;
+      }
+      if (near(game.berries) || near(game.dew)) {
+        _action(near(game.berries) ? ActionKey.food : ActionKey.water);
+        return;
+      }
+    }
+    final hit = cam.groundAt(tap);
+    if (hit != null) _move(hit, explore: order != Order.move);
+  }
+
   Widget _field(BuildContext context, BoxConstraints box) {
-    final size = box.biggest;
+    final cam = _camera(box.biggest);
     return MouseRegion(
-      cursor: order == Order.aim
+      cursor: order == Order.aim || order == Order.attack
           ? SystemMouseCursors.precise
-          : SystemMouseCursors.click,
+          : SystemMouseCursors.grab,
+      child: Listener(
+        onPointerSignal: (event) {
+          if (event is PointerScrollEvent) {
+            setState(
+              () => zoom = (zoom * exp(event.scrollDelta.dy * .001)).clamp(
+                .56,
+                2.6,
+              ),
+            );
+          }
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onTapUp: (e) => _touch(e.localPosition, cam),
+          onScaleStart: (e) {
+            startZoom = zoom;
+            lastDrag = e.localFocalPoint;
+            if (HardwareKeyboard.instance.isShiftPressed || _add) {
+              order = Order.select;
+              selection.origin = e.localFocalPoint;
+            } else if (order == Order.aim) {
+              aim = _aimAt(e.localFocalPoint, cam);
+            }
+          },
+          onScaleUpdate: (e) {
+            final pos = e.localFocalPoint;
+            final delta = pos - (lastDrag ?? pos);
+            lastDrag = pos;
+            setState(() {
+              if (e.pointerCount > 1) {
+                zoom = (startZoom / e.scale).clamp(.56, 2.6);
+                aim = null;
+              } else if (selection.origin != null) {
+                selection.box = Rect.fromPoints(selection.origin!, pos);
+              } else if (order == Order.aim) {
+                aim = _aimAt(pos, cam);
+              } else {
+                if (underground) {
+                  nestYaw -= delta.dx * .007;
+                } else {
+                  yaw -= delta.dx * .007;
+                }
+                pitch = (pitch - delta.dy * .006).clamp(.22, 1.22);
+              }
+            });
+          },
+          onScaleEnd: (_) {
+            if (selection.origin != null) {
+              selection.finish(cam, additive: _add);
+            } else if (aim != null && order == Order.aim) {
+              game.shoot(selection.ants, aim!);
+            }
+            aim = null;
+            lastDrag = null;
+          },
+          child: WorldView(
+            painter: NestScene(
+              game,
+              selection.ants,
+              order,
+              aim,
+              selection.box,
+              cam,
+              digDirection: digDirection,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _colonyArrow(Rival nest) {
+    final target = underground ? game.center(nest.room!) : nest.at;
+    final from = (follow.room >= 0) == underground ? follow.at : surface;
+    final delta = target - from;
+    final angle = atan2(delta.x, delta.z) - (underground ? nestYaw : yaw);
+    final joining = nest.diggingUntil != null;
+    final arrived = !joining && delta.magnitude < 85;
+    return GameButton(
+      joining ? 'Dig to ${nest.name}' : nest.name,
+      () {
+        if (joining) game.openLink(nest);
+        _visit(nest);
+      },
+      hint: joining ? 'Connect ${nest.name}' : 'Find ${nest.name} queen',
+      glyph: Transform.rotate(
+        angle: arrived ? 0 : angle,
+        child: Icon(
+          arrived ? Icons.location_on_rounded : Icons.arrow_upward_rounded,
+          size: 28,
+          color: const Color(0xff9bff9b),
+        ),
+      ),
+      height: 45,
+      width: 164,
+    );
+  }
+
+  Widget _joystick() {
+    void steer(Offset p) {
+      final d = (p - const Offset(59, 59)) / 39;
+      setState(() => stick = d.distance > 1 ? d / d.distance : d);
+    }
+
+    return Semantics(
+      label: 'Walk',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        dragStartBehavior: DragStartBehavior.down,
-        onTapUp: (e) => _touch(e.localPosition, size),
-        onPanStart: (e) {
-          if (HardwareKeyboard.instance.isShiftPressed) order = Order.select;
-          if (order == Order.aim) {
-            aim = _spot(e.localPosition, size);
-          } else {
-            selection.origin = e.localPosition;
-          }
-        },
-        onPanUpdate: (e) {
-          if (order == Order.aim) {
-            aim = _spot(e.localPosition, size);
-          } else if (selection.origin != null) {
-            selection.box = Rect.fromPoints(selection.origin!, e.localPosition);
-          }
-        },
-        onPanEnd: (_) {
-          if (order == Order.aim && aim != null) {
-            game.shoot(selection.ants, aim!);
-            aim = null;
-          } else {
-            selection.finish(size, additive: _add);
-          }
-          order = Order.select;
-        },
-        onPanCancel: () {
-          aim = null;
-          selection.cancel();
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            RepaintBoundary(
-              child: Image.asset(
-                'assets/ground.png',
-                fit: size.aspectRatio < 1.65 ? BoxFit.fitHeight : BoxFit.fill,
+        onPanDown: (event) => steer(event.localPosition),
+        onPanStart: (event) => steer(event.localPosition),
+        onPanUpdate: (event) => steer(event.localPosition),
+        onPanCancel: () => setState(() => stick = Offset.zero),
+        onPanEnd: (_) => setState(() => stick = Offset.zero),
+        child: Container(
+          width: 118,
+          height: 118,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0x800e3324),
+            border: Border.all(color: const Color(0xaafff5cb), width: 2),
+          ),
+          alignment: Alignment.center,
+          child: Transform.translate(
+            offset: stick * 36,
+            child: Container(
+              width: 54,
+              height: 54,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xe3fff1bf),
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: const Icon(
+                Icons.open_with_rounded,
+                color: spruce,
+                size: 32,
               ),
             ),
-            CustomPaint(
-              painter: NestScene(
-                game,
-                selection.ants,
-                order,
-                aim,
-                selection.box,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -283,11 +752,22 @@ class _PlayState extends State<Play>
   @override
   Widget build(BuildContext context) {
     final tiny = MediaQuery.sizeOf(context).width < 600;
+    final edge = underground && selection.ants.isNotEmpty
+        ? game.facingTunnel(selection.ants.first, digDirection)
+        : null;
     return Scaffold(
       body: SafeArea(
         child: CallbackShortcuts(
           bindings: {
-            const SingleActivator(LogicalKeyboardKey.space): () =>
+            const SingleActivator(LogicalKeyboardKey.home): _home,
+            const SingleActivator(LogicalKeyboardKey.keyF): () {
+              if (selection.ants.isNotEmpty) _action(ActionKey.shoot);
+            },
+            const SingleActivator(
+              LogicalKeyboardKey.space,
+              includeRepeats: false,
+            ): _tunnel,
+            const SingleActivator(LogicalKeyboardKey.keyE): () =>
                 _action(ActionKey.attack),
             const SingleActivator(LogicalKeyboardKey.escape): () => _pause(),
             const SingleActivator(LogicalKeyboardKey.keyM): () =>
@@ -295,12 +775,120 @@ class _PlayState extends State<Play>
           },
           child: Focus(
             autofocus: true,
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent &&
+                  (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
+                      event.logicalKey == LogicalKeyboardKey.shiftRight)) {
+                setState(_deselect);
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
             child: Stack(
               fit: StackFit.expand,
               children: [
                 Padding(
                   padding: EdgeInsets.only(bottom: tiny ? 110 : 0),
                   child: LayoutBuilder(builder: _field),
+                ),
+                if (watching == null && selection.ants.isNotEmpty)
+                  Positioned(
+                    left: 18,
+                    bottom: tiny ? 230 : 136,
+                    child: _joystick(),
+                  ),
+                if (watching == null && selection.ants.isNotEmpty)
+                  Positioned(
+                    right: 18,
+                    bottom: tiny ? 250 : 158,
+                    child: GameButton(
+                      edge == null
+                          ? 'Tunnel'
+                          : game.walls.contains(edge)
+                          ? 'Dig wall'
+                          : 'Wall',
+                      _tunnel,
+                      icon: Icons.construction_rounded,
+                      hint: edge == null
+                          ? 'Dig tunnel'
+                          : game.walls.contains(edge)
+                          ? 'Dig through wall'
+                          : 'Build wall',
+                      width: 128,
+                      height: 50,
+                    ),
+                  ),
+                Positioned(
+                  top: 78,
+                  right: 16,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (game.invasion != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 9),
+                          child: GameButton(
+                            'Defend',
+                            _defend,
+                            icon: Icons.shield_rounded,
+                            primary: true,
+                            width: 164,
+                            height: 48,
+                          ),
+                        ),
+                      for (final nest
+                          in (game.rivals.where((r) => r.captured).toList()
+                                ..sort(
+                                  (a, b) => (b.diggingUntil ?? 0).compareTo(
+                                    a.diggingUntil ?? 0,
+                                  ),
+                                ))
+                              .take(2))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 9),
+                          child: _colonyArrow(nest),
+                        ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  top: 78,
+                  left: 16,
+                  child: Row(
+                    children: [
+                      if (watching case final nest?)
+                        GameButton(
+                          'Leave ${nest.name}',
+                          () => _show(follow.room >= 0),
+                          width: 164,
+                          height: 44,
+                          icon: Icons.arrow_back_rounded,
+                        )
+                      else if (game.slots > 0 || underground)
+                        GameButton(
+                          underground ? 'Surface' : 'Nest',
+                          () => _show(!underground),
+                          hint: underground ? 'View surface' : 'View nest',
+                          icon: underground
+                              ? Icons.wb_sunny_rounded
+                              : Icons.hive_rounded,
+                          height: 44,
+                          width: 120,
+                        ),
+                      if (watching == null && selection.ants.isNotEmpty) ...[
+                        if (game.slots > 0 || underground)
+                          const SizedBox(width: 10),
+                        GameButton(
+                          tiny ? '' : 'Home',
+                          _home,
+                          icon: Icons.home_rounded,
+                          hint: 'Return to nest',
+                          width: tiny ? 44 : 114,
+                          height: 44,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
                 Positioned(
                   top: 12,
@@ -322,7 +910,19 @@ class _PlayState extends State<Play>
                   left: 6,
                   right: 6,
                   bottom: 14,
-                  child: ActionDock(game, selection, order, _action),
+                  child: watching == null
+                      ? ActionDock(game, selection, order, _action)
+                      : Center(
+                          child: Container(
+                            decoration: panel(),
+                            padding: const EdgeInsets.all(14),
+                            child: Text(
+                              '${watching!.name}  •  ${watching!.population} ants  •  ${watching!.eggs} eggs  •  ${watching!.tunnels.length} rooms',
+                              style: label(18),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
                 ),
               ],
             ),

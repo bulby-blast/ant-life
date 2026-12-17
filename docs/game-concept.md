@@ -22,24 +22,24 @@ One idea is to give the world a special key called a **seed**. The game could us
 
 ### Two ways to see the world
 
-The world is 3D, but you switch between two 2D views.
+You can turn the camera and zoom in or out.
 
-- **Play view** shows a slice of the world from the side. You can watch bugs walk along the surface and see your ants digging tunnels and nest chambers underneath.
+- **Play view** lets you roam the 3D landscape and look into the tunnels and chambers below.
 - **Map view** looks straight down from above. You can find your colony, your friends’ colonies and nearby features.
 
 ## Building your first nest
 
-Your queen has to dig underground and make a small chamber before she can lay eggs. When the chamber fills up, she can’t lay another egg until there’s space. At first, she has to dig another chamber herself.
+Your queen has to dig underground and make a small chamber before she can lay eggs. Eggs spread out into free spaces. When those fill up, extra eggs stack in the first chamber.
 
-If a chamber gets too big, its roof caves in. As your colony grows, you can put workers in charge of digging several small chambers and carrying eggs between them.
+Dig in any direction and keep expanding the nest. As your colony grows, you can put workers in charge of digging several small chambers and carrying eggs between them.
 
 ## Laying and hatching eggs
 
-Tap or click **Lay Eggs** to tell your queen to lay an egg. She can lay at most one egg every 10 seconds, and only when there’s room in the nest. Each egg takes 20 seconds to hatch.
+Tap or click **Lay egg** once for each egg. Each queen recharges for 25 game seconds before she can lay another egg. She can lay even when food or water runs out. Each egg takes one game minute to hatch.
 
 ## Growing your colony
 
-In Ant Life, one out of every five eggs hatches into a male army ant. The other four hatch into female workers.
+In Ant Life, one out of every five eggs hatches into a male army ant. A new queen hatches every 5 to 10 eggs. The rest hatch into workers.
 
 - **Workers** dig new chambers, move eggs and help fight creatures.
 - **Army ants** fight creatures alongside the workers.
@@ -52,9 +52,14 @@ Every so often, creepy-crawlies like tiny bugs and cockroaches wander across the
 
 Tap or click a worker or queen to see that ant’s abilities. When you select a worker, you can also tell it what to do.
 
-- **Toxic shot** — Choose this ability and drag the mouse or your finger to aim where you want the shot to land. The firing control is still open.
-- **Attack** — Tap or click the sword button to attack. On a keyboard, you can also press the space bar.
-- **Dig** — Ants can use this special ability to dig into the ground.
+- **Acid** — Tap a target or drag and release to splash acid on a bug or burst a seed pod.
+- **Explore** — Tap the grass or steer in any direction with the joystick, WASD or arrow keys.
+- **Attack** — Tap or click the sword button to attack. On a keyboard, you can also press E.
+- **Dig** — Tap Tunnel or press Space to dig one section at a time. Drag to turn underground.
+
+## Joining nests
+
+Raid rival colonies to bring their queens and guards into your colony. Their tunnels connect to yours when you win.
 
 ## Making friends
 
@@ -63,8 +68,3 @@ Tap or click a worker or queen to see that ant’s abilities. When you select a 
 3. You become friends only when the other player accepts. If they decline or leave the request unanswered, you aren’t friends.
 
 Once you’re friends, you can see where your friend’s ant colony lives on the game map.
-
-## Questions to work out
-
-- Does the new 10-second limit replace the earlier laying and recharge times? The earlier idea gave the first 10 eggs a 10-second laying time and a 20-second button recharge. Later eggs took one minute to lay, with a 10-second recharge.
-- After aiming a toxic shot, do you click the left mouse button once or twice to fire? Should tablet players tap once or twice?

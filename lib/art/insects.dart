@@ -4,13 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../game/nest.dart';
 
-double antScale(Ant ant, Species species) =>
-    species.scale *
-    switch (ant.caste) {
-      Caste.queen => .98,
-      Caste.army => .76,
-      Caste.worker => .61,
-    };
+import 'ant_model.dart';
+import 'camera.dart';
+import 'mesh.dart';
 
 void _shell(Canvas canvas, Rect rect, Color color) {
   canvas.drawOval(rect.inflate(1.3), Paint()..color = const Color(0xff3c1c1a));
@@ -217,13 +213,17 @@ class QueenPortrait extends CustomPainter {
   final Species type;
   @override
   void paint(Canvas canvas, Size size) {
-    drawInsect(
-      canvas,
-      Offset(size.width * .5, size.height * .91),
-      species: type,
-      scale: type.scale * min(size.width / 161, size.height / 96),
-      queen: true,
+    final mesh = Mesh(Camera(size, surface.above(34), 0, .3, 174));
+    insect(
+      mesh,
+      bodyFrame(surface, -.45, false),
+      type,
+      type.scale,
+      0,
+      caste: Caste.queen,
+      walking: false,
     );
+    mesh.flush(canvas);
   }
 
   @override

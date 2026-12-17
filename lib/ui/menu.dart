@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../art/pollen.dart';
 import '../game/colony.dart';
 import '../services/device.dart';
+import '../services/install.dart';
 import 'choose_queen.dart';
 import 'controls.dart';
 import 'play.dart';
@@ -35,7 +36,6 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
   void skip() {
     timer.cancel();
     setState(() => splash = false);
-    unawaited(precacheImage(const AssetImage('assets/ground.png'), context));
   }
 
   @override
@@ -44,6 +44,27 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
     motion.dispose();
     device.dispose();
     super.dispose();
+  }
+
+  Future<void> install() async {
+    final prompted = await requestInstall();
+    if (!mounted) return;
+    setState(() {});
+    if (prompted || !showInstall) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => GamePanel('Install Ant Life', [
+        Text(
+          'Open your browser menu or Share. Look for Install app or Add to Home Screen.',
+          style: label(19),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'If you don’t see either option, bookmark this page to play again. Your colony saves in this browser on this device.',
+          style: label(17, mint),
+        ),
+      ]),
+    );
   }
 
   Future<void> start([Colony? resume]) async {
@@ -175,6 +196,17 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
                     right: 22,
                     child: Row(
                       children: [
+                        if (showInstall) ...[
+                          GameButton(
+                            size.width < 440 ? 'Install' : 'Install app',
+                            install,
+                            hint: 'Install Ant Life',
+                            icon: Icons.download_rounded,
+                            width: size.width < 440 ? 119 : 165,
+                            height: 50,
+                          ),
+                          const SizedBox(width: 12),
+                        ],
                         ToolButton(
                           device.sound
                               ? Icons.volume_up_rounded

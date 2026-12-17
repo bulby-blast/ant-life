@@ -5,11 +5,24 @@
 | Directory | Responsibility |
 | --- | --- |
 | [game](../lib/game/) | Plain Dart rules, paths, encounters, map generation and save format |
-| [art](../lib/art/) | Flutter canvas drawings of insects, chambers, targets and pollen |
+| [art](../lib/art/) | Perspective camera, 3D meshes, models, scenery and icons |
 | [ui](../lib/ui/) | Menus, controls, input, screen changes and the map |
 | [services](../lib/services/) | Local storage and sound playback |
 | [test](../test/) | Simulation tests and touch and mouse journeys |
 | [tool](../tool/) | Render launcher icons from the in-game queen |
+
+## Moving in 3D
+
+A spot has three coordinates. X goes east, Y goes down and Z goes north. The ground function finds the height of the hill under a pair of X and Z coordinates.
+
+```dart
+final game = Colony('Explorer', Species.weaver, 42);
+game.move([game.queen], ground(600, 300), explore: true);
+game.advance(const Duration(seconds: 2));
+expect(game.queen.at.z, 300);
+```
+
+Try changing 300 to −300 in the target and the check. The queen will walk south. The camera projects these same positions onto the screen and traces a ray back into the hills for each tap.
 
 ## How time works
 
@@ -22,11 +35,11 @@ final game = Colony('Explorer', Species.weaver, 42);
 game.dig(game.ants.first, 0);
 game.advance(const Duration(seconds: 3));
 game.lay();
-game.advance(const Duration(seconds: 20));
+game.advance(const Duration(seconds: 60));
 expect(game.workers, 1);
 ```
 
-Try changing the last 20 to 19. The egg should still be in its chamber, so the worker count should be zero.
+Try changing the 60 to 59. The egg should still be in its chamber, so the worker count should be zero.
 
 ## Style and checks
 

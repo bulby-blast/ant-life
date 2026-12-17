@@ -7,18 +7,22 @@ extension Work on Colony {
   bool canMoveTo(int i) => available(i) && eggs.any((e) => e.room != i);
   bool available(int room) {
     if (capacity[room] == 0) return false;
-    if (capacity[room] == 2 &&
-        ants.any((a) => a.job?.duty == Duty.dig && a.job!.room == room)) {
-      return false;
-    }
     final incoming = ants
         .where((a) => a.job?.egg != null && a.job!.room == room)
         .length;
     return capacity[room] > eggs.where((e) => e.room == room).length + incoming;
   }
 
-  bool canDig(int i) =>
-      capacity[i] == 0 && (i == 0 || capacity[sites[i].parent] > 0);
+  bool canDig(int i) {
+    if (capacity[i] > 0) return false;
+    if (i == 0) return true;
+    if (capacity[sites[i].parent] == 0) return false;
+    // A freehand tunnel may already occupy a starter site.
+    return !sites
+        .skip(starterSites.length)
+        .any((site) => site.at.distanceTo(center(i)) < 155);
+  }
+
   Spot excavation(int i) {
     final start = center(sites[i].parent);
     return start + (center(i) - start) * (digging[i] / Colony.digTicks);
@@ -26,18 +30,31 @@ extension Work on Colony {
 
   bool dig(Ant ant, int site, {bool manual = true}) {
     if (capacity[site] == 0 && !canDig(site)) return false;
-    if (capacity[site] == 2 &&
-        (eggs.any((e) => e.room == site) ||
-            ants.any((a) => a.job?.egg != null && a.job!.room == site))) {
-      say('Move the eggs before risking a cave-in.');
-      return false;
-    }
     ant.assign(
       Job(Duty.dig, site, manual: manual),
       capacity[site] == 0 ? sites[site].parent : site,
     );
+    if (site == 0 &&
+        capacity.first == 0 &&
+        ant.room == -1 &&
+        (ant.at.x != surface.x || ant.at.z != 0)) {
+      ant.path.add(-1);
+    }
     if (manual) cue = Cue.dig;
     return true;
+  }
+
+  int connect(Spot at, {int? parent}) {
+    final nearest = capacity
+        .asMap()
+        .keys
+        .where((i) => capacity[i] > 0)
+        .reduce(
+          (a, b) =>
+              center(a).distanceTo(at) <= center(b).distanceTo(at) ? a : b,
+        );
+    if (center(nearest).distanceTo(at) < 115) return nearest;
+    return addRoom(at, parent ?? nearest);
   }
 
   bool carry(Ant ant, int site, {bool manual = true}) {
@@ -69,26 +86,47 @@ extension Work on Colony {
     ant.go(ant.room);
   }
 
+  void returnHome(Iterable<Ant> team) {
+    final inside = capacity.first > 0;
+    for (final ant in team) {
+      ant.job = null;
+      if (inside) {
+        ant.go(0);
+      } else {
+        // Even before digging, the starting point is home.
+        ant.assign(Job(Duty.move, -1, target: surface), -1);
+      }
+    }
+    if (team.any((a) => a.path.any(walls.contains))) {
+      say('A wall is in the way. Dig through it to let your ants come home.');
+    } else {
+      say('Selected ants are heading home.');
+    }
+  }
+
   /// The surface is continuous. Underground, stay inside a dug chamber.
-  bool move(List<Ant> team, Spot at) {
+  bool move(List<Ant> team, Spot at, {bool explore = false}) {
     var room = -1;
-    var target = Spot(at.x.clamp(36.0, 1164.0), surface.y);
-    if (at.y > surface.y + 32) {
+    var target = ground(at.x, at.z);
+    if (at.y > target.y + 32) {
       final open = capacity.asMap().keys.where((i) => capacity[i] > 0);
       if (open.isEmpty) return false;
       room = open.reduce(
         (a, b) => center(a).distanceTo(at) < center(b).distanceTo(at) ? a : b,
       );
       final delta = at - center(room);
-      if (delta.x.abs() > 105 || delta.y.abs() > 86) return false;
+      if (delta.magnitude > 115) return false;
       target =
           center(room) +
-          Spot(delta.x.clamp(-42.0, 42.0), delta.y.clamp(-16.0, 16.0));
+          Spot(delta.x.clamp(-42.0, 42.0), 0, delta.z.clamp(-42.0, 42.0));
     }
     for (final (index, ant) in team.indexed) {
-      final spread = min(16.0, 72 / max(1, team.length - 1));
-      final end = target + Spot((index - (team.length - 1) / 2) * spread, 0);
-      ant.assign(Job(Duty.move, room, target: end), room);
+      final radius = sqrt(index) * (room == -1 ? 46 : 12);
+      final x = target.x + cos(index * 2.4) * radius;
+      final z = target.z + sin(index * 2.4) * radius;
+      final end = room == -1 ? ground(x, z) : Spot(x, target.y, z);
+      final duty = explore && room == -1 ? Duty.explore : Duty.move;
+      ant.assign(Job(duty, room, target: end), room);
     }
     return true;
   }
@@ -98,16 +136,30 @@ extension Work on Colony {
       case Duty.food:
       case Duty.water:
         _forage(ant, job);
+      case Duty.roam:
+        // Stay where the player stopped, even between rooms.
+        return;
+      case Duty.explore:
+        ant.walk(job.target!, 5);
       case Duty.move:
-        if (ant.step(job.target!, 5)) {
+        final arrived = job.room == -1
+            ? ant.walk(job.target!, 5)
+            : ant.step(job.target!, 5);
+        if (arrived) {
           if (job.until == 0) job.until = tick + Colony.hz * 2;
           if (tick >= job.until) ant.job = null;
         }
+      case Duty.defend:
+        ant.step(job.target!, 5);
+      case Duty.strike:
+        _strike(ant, job);
+      case Duty.raid:
+        if (ant.walk(job.target!, 6)) ant.face(rivals[job.room].at);
       case Duty.attack:
         if (bug == null) {
           ant.job = null;
         } else {
-          ant.step(_attackSpot(ant, bug!), 6);
+          if (ant.walk(_attackSpot(ant, bug!), 6)) ant.face(bug!.at);
         }
       case Duty.carry:
         if (!job.loaded) {
@@ -127,7 +179,7 @@ extension Work on Colony {
 
   void _forage(Ant ant, Job job) {
     if (!job.loaded) {
-      if (!ant.step(job.target!, 5)) return;
+      if (!ant.walk(job.target!, 5)) return;
       job.loaded = true;
       ant.go(ant == queen && capacity.first > 0 ? 0 : queen.room);
       return;
@@ -137,7 +189,11 @@ extension Work on Colony {
         ant.go(queen.room);
         return;
       }
-      if (queen.path.isNotEmpty || !ant.step(queen.at, 6)) return;
+      if (queen.path.isNotEmpty) return;
+      final delivered = ant.room == -1
+          ? ant.walk(queen.at, 6)
+          : ant.step(queen.at, 6);
+      if (!delivered) return;
     }
     if (job.duty == Duty.food) {
       food += 2;
@@ -160,8 +216,7 @@ extension Work on Colony {
     if (capacity[i] == 0) ant.at = excavation(i);
     if (digging[i] < Colony.digTicks) return;
     digging[i] = 0;
-    final collapse = capacity[i] == 2;
-    capacity[i] = collapse ? 1 : capacity[i] + 1;
+    capacity[i]++;
     for (final helper in ants) {
       if (helper.job?.duty == Duty.dig && helper.job!.room == i) {
         helper.job = null;
@@ -175,11 +230,9 @@ extension Work on Colony {
     }
     cue = Cue.dig;
     say(
-      collapse
-          ? 'Cave-in! Only one egg fits here now.'
-          : capacity[i] == 1
+      capacity[i] == 1
           ? 'Chamber ready!'
-          : 'Room for two eggs. Dig again and the roof caves in!',
+          : 'Wider chamber! ${capacity[i]} egg spots.',
     );
   }
 }

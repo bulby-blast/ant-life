@@ -5,333 +5,499 @@ import 'package:material_ui/material_ui.dart';
 import '../game/colony.dart';
 import '../game/encounter.dart';
 import '../game/nest.dart';
+import 'ant_model.dart';
+import 'camera.dart';
 import 'chambers.dart';
-import 'insects.dart';
-import 'supplies.dart';
+import 'meadow.dart';
+import 'mesh.dart';
 
-enum Order { select, move, dig, carry, aim }
+enum Order { select, move, dig, carry, aim, attack }
 
-const _amber = Color(0xffffce58);
-const _dark = Color(0xff331919);
+const _gold = Color(0xffffda54);
 
-/// Positions stretch to the viewport. Ants keep their proportions.
-class NestScene extends CustomPainter {
-  NestScene(this.game, this.selected, this.order, this.aim, this.box);
+/// Keep the terrain cached while only the ants and projectiles move.
+class WorldView extends StatelessWidget {
+  const WorldView({required this.painter, super.key});
+  final NestScene painter;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      if (!painter.camera.underground)
+        RepaintBoundary(
+          child: CustomPaint(painter: _Landscape(painter.camera, painter.game)),
+        ),
+      CustomPaint(painter: painter),
+    ],
+  );
+}
+
+class _Landscape extends CustomPainter {
+  _Landscape(this.camera, this.game)
+    : opened = game.openedPods.length,
+      entrance = game.capacity.first > 0;
+  final Camera camera;
   final Colony game;
-  final Set<Ant> selected;
-  final Rect? box;
-  final Order order;
-  final Spot? aim;
-  late double sx, sy, scale;
-  Offset point(Spot p) => Offset(p.x * sx, p.y * sy);
+  final int opened;
+  final bool entrance;
 
   @override
   void paint(Canvas canvas, Size size) {
-    sx = size.width / 1200;
-    sy = size.height / 700;
-    scale = min(sx, sy).clamp(.52, 2.5);
+    canvas.save();
     canvas.clipRect(Offset.zero & size);
-    drawSupplies(canvas, point(game.berries), scale, water: false);
-    drawSupplies(canvas, point(game.dew), scale, water: true);
-    Chambers(game, sx, sy, scale).paint(canvas);
-    _enemy(canvas);
-    for (final a in [
-      ...game.ants.where((a) => !selected.contains(a)),
-      ...selected,
-    ]) {
-      final pos = point(a.at);
-      final queen = a.caste == Caste.queen;
-      final size = scale * antScale(a, game.species);
-      final walking =
-          !game.stunned(a) && (a.path.isNotEmpty || a.job != null || !queen);
+    final mesh = Mesh(camera);
+    Meadow(mesh, game).paint(canvas);
+    mesh.flush(canvas);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_Landscape old) =>
+      game != old.game ||
+      opened != old.opened ||
+      entrance != old.entrance ||
+      camera.focus != old.camera.focus ||
+      camera.yaw != old.camera.yaw ||
+      camera.pitch != old.camera.pitch ||
+      camera.distance != old.camera.distance;
+}
+
+class NestScene extends CustomPainter {
+  NestScene(
+    this.game,
+    this.selected,
+    this.order,
+    this.aim,
+    this.box,
+    this.camera, {
+    this.digDirection = north,
+  });
+  final Spot digDirection;
+  final Colony game;
+  final Set<Ant> selected;
+  final Order order;
+  final Spot? aim;
+  final Rect? box;
+  final Camera camera;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    final mesh = Mesh(camera);
+    final outside = !camera.underground;
+    final targeting = order == Order.attack || order == Order.aim;
+    if (!outside) nest(mesh, canvas, game);
+    final bases = game.rivals.where(
+      (r) =>
+          outside &&
+          camera.visible(r.at, r.radius + 100) &&
+          r.at.distanceTo(camera.focus) < 1650,
+    );
+    for (final base in bases) {
+      _outpost(mesh, base);
+    }
+    final ants = game.ants
+        .where(
+          (a) =>
+              (a.room == -1 && a.at.y <= ground(a.at.x, a.at.z).y + 2) ==
+                  outside &&
+              camera.visible(a.at, 100),
+        )
+        .toList();
+    final enemy = outside ? game.bug : null;
+    for (final a in ants) {
+      final r = modelScale(a, game.species);
+      mesh.disc(a.at, 48 * r, 0x351b1409, onGrass: outside);
+      final axis = Spot(cos(a.heading), 0, sin(a.heading));
+      for (final k in [-35.0, 0.0, 27.0]) {
+        mesh.disc(
+          a.at + axis * (k * r),
+          21 * r,
+          0x4f120d09,
+          onGrass: outside,
+          sides: 12,
+        );
+      }
       if (selected.contains(a)) {
-        if (a.job case final job? when job.manual && job.duty == Duty.move) {
-          final end = point(job.target!);
-          canvas.drawCircle(
-            end,
-            9 * scale,
-            Paint()
-              ..color = _amber
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2,
-          );
-          canvas.drawLine(
-            pos,
-            end,
-            Paint()
-              ..color = const Color(0x90ffda61)
-              ..strokeWidth = 1.5,
+        mesh.disc(a.at, 68 * r, 0xffffdc44, inner: 64 * r, onGrass: outside);
+        if (a.job case final job?
+            when job.target != null &&
+                (a.exploring || job.duty == Duty.move) &&
+                a.at.distanceTo(job.target!) > 10 &&
+                job.room == a.room) {
+          mesh.disc(job.target!, 18, 0xffffdc44, inner: 14, onGrass: outside);
+        }
+      }
+    }
+    if (enemy != null) mesh.disc(enemy.at, 47, 0x66151808, onGrass: true);
+    mesh.flush(canvas);
+
+    for (final a in ants) {
+      final r = modelScale(a, game.species);
+      insect(
+        mesh,
+        bodyFrame(a.at, a.heading, outside),
+        game.species,
+        r,
+        a.stride,
+        caste: a.caste,
+        walking:
+            a.path.isNotEmpty ||
+            (a.exploring
+                ? a.at != a.job!.target
+                : a.job != null || a != game.queen),
+        time: game.tick / 9 + a.id,
+        biteAge: game.tick - a.biteTick,
+      );
+      if (a.job case final job? when job.loaded && job.egg == null) {
+        supplies(
+          mesh,
+          a.at.above(51 * r),
+          job.duty == Duty.water,
+          size: .52 * r,
+        );
+      }
+    }
+    if (enemy != null && camera.visible(enemy.at, 120)) {
+      final r = switch (enemy.kind) {
+        Insect.beetle => .86,
+        Insect.ladybird => .76,
+        Insect.spider => 1.15,
+        Insect.caterpillar => 1.05,
+        Insect.scout => .57,
+        Insect.raider => .93,
+        Insect.roach => 1.3,
+      };
+      final facing = enemy.fromRight != (enemy.age > 585) ? pi : 0.0;
+      insect(
+        mesh,
+        bodyFrame(enemy.at, facing, true),
+        Species.house,
+        r,
+        min(195, (enemy.age - 390).abs()) * 3.3,
+        visitor: enemy.kind,
+        flash: game.tick - game.flash < 5,
+        time: game.tick / 9,
+      );
+    }
+    if (!outside) {
+      _eggs(mesh);
+      if (game.invasion case final wave?) {
+        for (final raider in wave.squad) {
+          if (!camera.visible(raider.at, 100)) continue;
+          mesh.disc(raider.at, 46, 0xffff4126, inner: 41);
+          insect(
+            mesh,
+            bodyFrame(raider.at, raider.heading, false),
+            Species.bull,
+            .72,
+            raider.stride,
+            visitor: Insect.raider,
+            caste: Caste.army,
+            time: game.tick / 8,
+            biteAge: game.tick - raider.biteTick,
           );
         }
-        canvas.drawOval(
-          Rect.fromCenter(center: pos, width: 100 * size, height: 17 * size),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..color = _amber
-            ..strokeWidth = 2.5,
-        );
-        final arrow = pos.translate(0, -(79 + 4 * sin(game.tick / 8)) * size);
-        canvas.drawPath(
-          Path()
-            ..moveTo(arrow.dx - 10 * size, arrow.dy)
-            ..relativeLineTo(20 * size, 0)
-            ..relativeLineTo(-10 * size, 11 * size)
-            ..close(),
-          Paint()..color = _amber,
-        );
       }
-      drawInsect(
-        canvas,
-        pos,
-        species: game.species,
-        scale: size,
-        queen: queen,
-        army: a.caste == Caste.army,
-        right: a.right,
-        phase: game.tick * (walking ? .44 : .075) + a.id,
-      );
-      if (game.stunned(a)) {
-        _label(canvas, pos.translate(0, -56 * size), '✦ ✦', danger: true);
+      if (order == Order.select &&
+          selected.isNotEmpty &&
+          selected.first.room >= 0) {
+        final lead = selected.first;
+        final at = game.passage(lead) != null
+            ? lead.at
+            : game.center(lead.room);
+        final p = at.above(40) + digDirection * 119;
+        final mid = p + digDirection * 36;
+        mesh.rod(p, mid, 5, 5, 0xffffda54);
+        mesh.rod(mid, mid + digDirection * 29, 15, 0, 0xffffda54);
       }
-      if (a.job case final job? when job.loaded && job.egg == null) {
-        drawSupplies(
+    }
+    for (final shot in game.shots) {
+      if (shot.age < Shot.flight) {
+        for (var j = 0; j < 5; j++) {
+          final r = 10 - j * 1.7;
+          mesh.oval(
+            Frame(shot.position(shot.age - j)),
+            r,
+            r,
+            r,
+            0xffbdff34,
+            sides: 8,
+          );
+        }
+      } else {
+        final t = (shot.age - Shot.flight) / Shot.splash;
+        for (var i = 0; i < 9; i++) {
+          final d = Spot(cos(i * 2.4), 0, sin(i * 2.4));
+          final p = shot.target + d * (56 * t) + up * (sin(t * pi) * 35);
+          final r = 8 * (1 - t);
+          mesh.oval(Frame(p), r, r, r, 0xffb7ff27, sides: 6);
+        }
+      }
+    }
+    mesh.flush(canvas);
+
+    for (final a in ants) {
+      if (game.stunned(a)) _label(canvas, a.at.above(82), 'Dizzy');
+    }
+    if (outside) {
+      if (camera.pitch < pi / 2) {
+        for (final base in bases) {
+          // Keep distant patrols from covering the nearest hill's name.
+          final nearby = base.at.distanceTo(camera.focus) < 1000;
+          if (!base.captured && targeting && nearby) {
+            _target(canvas, base.at.above(42));
+            if (order == Order.attack) {
+              for (final guard in base.defenders) {
+                if (camera.visible(guard.at, 60)) {
+                  _target(canvas, guard.at.above(18), radius: 16);
+                }
+              }
+            }
+          }
+          final label = camera.screen(base.flag.above(21));
+          if (!camera.fitsHillLabel(label)) continue;
+          final status = base.alert
+              ? 'Attacking!'
+              : 'Digging ${base.digPercent}%';
+          _label(
+            canvas,
+            base.flag.above(21),
+            base.captured
+                ? '${base.name}  •  Yours'
+                : '${base.name}  •  ${base.hp} HP  •  $status',
+            hostile: base.alert,
+          );
+          for (final guard in base.defenders) {
+            if (game.stunned(guard)) {
+              _label(canvas, guard.at.above(52), 'Dizzy');
+            }
+          }
+        }
+      }
+      if (enemy != null && camera.visible(enemy.at, 100)) {
+        _label(
           canvas,
-          pos.translate((a.right ? 1 : -1) * 40 * size, -20 * size),
-          size * .53,
-          water: job.duty == Duty.water,
-          cargo: true,
+          enemy.at.above(enemy.large ? 101 : 74),
+          '${enemy.name}   ${enemy.hp}/${enemy.maximum} HP',
         );
+        if (targeting) _target(canvas, enemy.at.above(22));
+      }
+      if (targeting) {
+        for (final (x, z) in camera.pods) {
+          if (!game.openedPods.contains((x, z))) {
+            _target(canvas, podCenter(x, z));
+          }
+        }
+      }
+    } else {
+      if (game.invasion case final wave?) {
+        final entry = game.center(wave.entry).above(128);
+        if (camera.visible(entry, 40)) {
+          _label(
+            canvas,
+            entry,
+            '${game.rivals[wave.source].name} raid  •  ${wave.squad.length} left',
+            hostile: true,
+          );
+        }
+        if (targeting) {
+          for (final a in wave.squad) {
+            if (camera.visible(a.at, 60)) _target(canvas, a.at.above(18));
+          }
+        }
+      }
+      for (final rival in game.rivals.where((n) => !n.captured)) {
+        final p = rival.digTip.above(92);
+        if (camera.visible(p, 40) &&
+            order == Order.select &&
+            p.distanceTo(camera.focus) < 1100) {
+          _label(
+            canvas,
+            p,
+            '${rival.name} digging  ${rival.digPercent}%',
+            hostile: true,
+          );
+        }
+      }
+      for (final nest in game.rivals.where((n) => n.captured)) {
+        final p = game.center(nest.room!).above(120);
+        if (camera.visible(p, 50)) _label(canvas, p, nest.name);
+      }
+      for (final (i, site) in game.sites.indexed) {
+        if (!camera.visible(site.at, 130)) continue;
+        if (order == Order.dig && (game.canDig(i) || game.capacity[i] > 0)) {
+          _label(canvas, site.at, '+', button: true);
+        } else if (order == Order.carry && game.canMoveTo(i)) {
+          _label(canvas, site.at, '↓', button: true);
+        } else if (order == Order.select) {
+          final eggs = game.eggs.where((e) => e.room == i);
+          if (eggs.isNotEmpty) {
+            _label(
+              canvas,
+              site.at.above(82),
+              '×${eggs.length}   ${game.seconds(eggs.first.due)}s',
+            );
+          }
+        }
       }
     }
-    for (final egg in game.eggs) {
-      final slot = game.eggs
-          .where((e) => e.room == egg.room)
-          .toList()
-          .indexOf(egg);
-      final carrier = game.ants
-          .where((a) => a.job?.egg == egg && a.job!.loaded)
-          .firstOrNull;
-      final pos = carrier != null
-          ? point(carrier.at).translate(0, -46 * scale)
-          : point(center(egg.room)).translate((29 + slot * 36) * scale, 0);
-      _egg(canvas, pos, egg);
-    }
-    for (final i in game.digging.asMap().keys.where(
-      (i) => game.digging[i] > 0,
-    )) {
-      final pos = point(game.capacity[i] == 0 ? game.excavation(i) : center(i));
-      for (var i = 0; i < 14; i++) {
-        final t = (game.tick + i * 13) % 18 / 18;
-        canvas.drawCircle(
-          pos.translate(
-            (i.isEven ? 1 : -1) * t * 52 * scale,
-            -sin(t * pi) * i * 2 * scale,
-          ),
-          3 * scale * (1 - t),
-          Paint()..color = _amber,
-        );
-      }
-    }
-    if (selected.isNotEmpty) _targets(canvas);
+    if (aim != null) _target(canvas, aim!);
     if (box case final rect?) {
-      canvas.drawRect(rect, Paint()..color = const Color(0x44ffdd73));
+      canvas.drawRect(rect, Paint()..color = const Color(0x55ffde58));
       canvas.drawRect(
         rect,
         Paint()
-          ..color = _amber
+          ..color = _gold
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
     }
-    if (aim != null) _reticle(canvas, point(aim!));
-    for (final shot in game.shots) {
-      final pos = point(shot.at);
-      canvas.drawCircle(
-        pos,
-        16 * scale,
-        Paint()..color = const Color(0x885cdf44),
-      );
-      canvas.drawCircle(
-        pos,
-        9 * scale,
-        Paint()..color = const Color(0xffc3ff51),
-      );
-    }
+    canvas.restore();
   }
 
-  void _egg(Canvas canvas, Offset p, Egg e) {
-    final rect = Rect.fromCenter(
-      center: p,
-      width: 23 * scale,
-      height: 31 * scale,
+  void _outpost(Mesh mesh, Rival base) {
+    final p = base.at;
+    final color = base.captured ? 0xff4bd37c : 0xffed3c2c;
+    final radius = base.captured ? 100.0 : base.radius;
+    mesh.disc(
+      p,
+      radius,
+      color,
+      inner: radius - (base.alert ? 10 : 5),
+      onGrass: true,
+      sides: 56,
     );
-    canvas.drawOval(
-      rect,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-.3, -.5),
-          radius: .8,
-          colors: [
-            Colors.white,
-            e.id % 5 == 0 ? _amber : const Color(0xffffedcb),
-            const Color(0xffad6b2b),
-          ],
-        ).createShader(rect),
-    );
-    canvas.drawArc(
-      rect.inflate(3),
-      -pi / 2,
-      2 * pi * (1 - (e.due - game.tick) / Colony.hatchDelay),
-      false,
-      Paint()
-        ..color = _amber
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-    _label(canvas, p.translate(0, 33 * scale), '${game.seconds(e.due)}s');
-  }
-
-  void _targets(Canvas canvas) {
-    for (final i in game.capacity.asMap().keys) {
-      final p = point(center(i));
-      if ((order == Order.dig ||
-              (game.slots == 0 &&
-                  game.digging.first == 0 &&
-                  order == Order.select)) &&
-          game.canDig(i)) {
-        final a = point(center(sites[i].parent));
-        final count = max(1, (a - p).distance ~/ 14);
-        for (var k = i == 0 ? 1 : 4; k < count; k++) {
-          canvas.drawCircle(
-            Offset.lerp(a, p, k / count)!,
-            2.5,
-            Paint()..color = _amber,
-          );
-        }
-        final radius = (27 * scale).clamp(22.0, 37.0);
-        canvas.drawCircle(
-          p,
-          radius + 5 + sin(game.tick / 5) * 3,
-          Paint()..color = const Color(0x55ffdd60),
+    // Loose grains around the entrance follow the hillside.
+    mesh.rod(p.above(-11), p.above(37), 70, 28, 0xff97542e, sides: 18);
+    mesh.oval(Frame(p.above(37)), 24, 4, 24, 0xff261913);
+    if (p.distanceTo(camera.focus) < 850) {
+      final rand = Random(base.queenId);
+      for (var i = 0; i < 74; i++) {
+        final angle = i * 2.4;
+        final r = 27 + rand.nextDouble() * 58;
+        final soil = ground(p.x + cos(angle) * r, p.z + sin(angle) * r);
+        final y = min(soil.y, p.y - 37 + (r - 27) * .93);
+        final size = 2.5 + rand.nextDouble() * 6;
+        mesh.oval(
+          Frame(Spot(soil.x, y, soil.z)),
+          size,
+          size * .8,
+          size * 1.15,
+          [0xffad6237, 0xff743b25, 0xffce8443][i % 3],
+          sides: 5,
+          gloss: 0,
         );
-        canvas.drawCircle(p, radius, Paint()..color = _amber);
-        for (final axis in [const Offset(1, 0), const Offset(0, 1)]) {
-          canvas.drawLine(
-            p - axis * radius * .43,
-            p + axis * radius * .43,
-            Paint()
-              ..strokeCap = StrokeCap.round
-              ..strokeWidth = 5
-              ..color = _dark,
-          );
-        }
-      } else if (order == Order.dig && game.capacity[i] > 0) {
-        _label(
-          canvas,
-          p.translate(0, -48 * scale),
-          game.capacity[i] == 1 ? '+' : '!',
-          danger: game.capacity[i] == 2,
-        );
-      } else if (order == Order.carry && game.canMoveTo(i)) {
-        _label(canvas, p, '↓');
       }
     }
-  }
-
-  void _enemy(Canvas canvas) {
-    final bug = game.bug;
-    if (bug == null) return;
-    final pos = point(bug.at);
-    final r =
-        scale *
-        switch (bug.kind) {
-          Insect.beetle => .75,
-          Insect.scout => .46,
-          Insect.raider => .85,
-          Insect.roach => 1.38,
-        };
-    drawInsect(
-      canvas,
-      pos,
-      roach: bug.large,
-      species: bug.kind == Insect.raider ? Species.bull : Species.house,
-      scale: r,
-      right: !bug.fromRight,
-      phase: game.tick * .4,
-      flash: game.tick - game.flash < 5,
-      visitorColor: switch (bug.kind) {
-        Insect.roach => const Color(0xff88412b),
-        Insect.beetle => const Color(0xff9575c6),
-        _ => null,
-      },
+    final pole = p - camera.right * 26;
+    mesh.rod(pole, pole.above(108), 3, 2, 0xff67351c);
+    mesh.tri(
+      mesh.vertex(pole.above(106), color),
+      mesh.vertex(pole.above(70), color),
+      mesh.vertex(pole.above(88) + camera.right * 58, color),
     );
-    final number = bug.kind.minimum;
-    final y = max(80.0, pos.dy - 73 * r - 20);
-    _label(
-      canvas,
-      Offset(pos.dx, y),
-      '${bug.kind.hostile ? "!  " : ""}${game.inReach}/$number',
-      danger: bug.kind.hostile,
-    );
-    final bar = Rect.fromCenter(
-      center: pos.translate(0, -73 * r),
-      width: 85 * r,
-      height: 9 * r,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(bar.inflate(2), const Radius.circular(6)),
-      Paint()..color = _dark,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          bar.left,
-          bar.top,
-          bar.width * bug.hp / bug.maximum,
-          bar.height,
-        ),
-        const Radius.circular(5),
-      ),
-      Paint()..color = const Color(0xffff6651),
-    );
-  }
-
-  void _reticle(Canvas canvas, Offset p) {
-    final brush = Paint()
-      ..color = const Color(0xffbdff70)
-      ..strokeWidth = 3
-      ..style = PaintingStyle.stroke;
-    canvas.drawCircle(p, 25, brush);
-    for (final axis in [const Offset(1, 0), const Offset(0, 1)]) {
-      canvas.drawLine(p - axis * 35, p + axis * 35, brush);
+    if (base.captured) return;
+    for (final guard in base.defenders) {
+      if (!camera.visible(guard.at, 70)) continue;
+      mesh.disc(guard.at, 30, 0x52160905, onGrass: true, sides: 14);
+      if (base.alert && !game.stunned(guard)) {
+        mesh.disc(guard.at, 38, color, inner: 35, onGrass: true);
+      }
+      insect(
+        mesh,
+        bodyFrame(guard.at, guard.heading, true),
+        Species.bull,
+        .55,
+        guard.stride,
+        visitor: Insect.raider,
+        walking: !game.stunned(guard),
+        biteAge: game.tick - guard.biteTick,
+        time: game.tick / 9,
+      );
     }
   }
 
-  void _label(Canvas canvas, Offset p, String text, {bool danger = false}) {
+  void _eggs(Mesh mesh) {
+    final counts = <int, int>{};
+    for (final egg in game.eggs) {
+      final carrier = game.ants
+          .where((a) => a.job?.egg == egg && a.job!.loaded)
+          .firstOrNull;
+      final i = counts.update(egg.room, (n) => n + 1, ifAbsent: () => 0);
+      final angle = i * 2.4, radius = 10 * sqrt(i);
+      final p =
+          carrier?.at.above(42) ??
+          game.center(egg.room) +
+              Spot(
+                47 + cos(angle) * radius,
+                -13 - (i ~/ 7) * 12,
+                sin(angle) * radius,
+              );
+      mesh.oval(
+        Frame(p),
+        10,
+        15,
+        10,
+        egg.id % 5 == 0 ? 0xffffb515 : 0xffffefd2,
+        sides: 10,
+      );
+    }
+  }
+
+  void _label(
+    Canvas canvas,
+    Spot p,
+    String text, {
+    bool button = false,
+    bool hostile = false,
+  }) {
+    final pos = camera.screen(p);
     final painter = TextPainter(
       textDirection: TextDirection.ltr,
       text: TextSpan(
         text: text,
         style: TextStyle(
-          color: Colors.white,
           fontFamily: 'Nunito',
-          fontSize: (16 * scale).clamp(13.0, 24.0),
+          fontSize: button ? 26 : 15,
           fontWeight: FontWeight.w900,
+          color: button ? const Color(0xff3f250b) : Colors.white,
         ),
       ),
     )..layout();
     final rect = Rect.fromCenter(
-      center: p,
-      width: painter.width + 20,
-      height: painter.height + 6,
+      center: pos,
+      width: button ? 46 : painter.width + 20,
+      height: button ? 46 : 29,
     );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(18)),
+      RRect.fromRectAndRadius(rect, const Radius.circular(24)),
       Paint()
-        ..color = danger ? const Color(0xffa53224) : const Color(0xe513261d),
+        ..color = button
+            ? _gold
+            : hostile
+            ? const Color(0xf28a2619)
+            : const Color(0xe2172e20),
     );
-    painter.paint(canvas, painter.size.center(Offset.zero) * -1 + p);
+    painter.paint(canvas, pos - painter.size.center(Offset.zero));
     painter.dispose();
+  }
+
+  void _target(Canvas canvas, Spot p, {double radius = 26}) {
+    final pos = camera.screen(p);
+    final paint = Paint()
+      ..color = order == Order.attack
+          ? const Color(0xffffd54e)
+          : const Color(0xffd5ff54)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5;
+    canvas.drawCircle(pos, radius, paint);
+    for (var i = 0; i < 4; i++) {
+      final d = Offset.fromDirection(i * pi / 2);
+      canvas.drawLine(pos + d * (radius - 5), pos + d * (radius + 7), paint);
+    }
   }
 
   @override

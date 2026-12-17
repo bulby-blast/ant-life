@@ -1,14 +1,30 @@
 # Ant Life
 
-Build an ant colony in a tiny forest. This first playable draft is a single-player Flutter game for web browsers and Android tablets.
+Build an ant colony in a 3D forest. This first playable draft is a single-player Flutter game for web browsers and Android tablets.
 
-Choose **Play**, pick a queen and select **Start colony**. Tap or click the **shovel** and wait for the first chamber. Choose the **egg**. While the egg grows, dig a second chamber. Try the **1×** button to speed up time.
+Choose **Play**, pick a queen and select **Start colony**. Tap or click the **shovel** and wait for the first chamber. Tap the **egg** to lay an egg. The button counts down 25 game seconds until that queen can lay again. Each egg takes one game minute to hatch. Watch for the gold army egg! Try the **1×** button to speed up time.
+
+Drag to look around. Pinch or scroll to zoom. Steer with the joystick, WASD or the arrow keys. You can also tap the ground to walk there. Select **Acid** or press **F**, then tap a bug or a purple seed pod to fire. Tap **Acid** again to stop aiming. The house sends your selected ants home. Press **Shift** or tap **Deselect** to let go of them while they finish their orders. **Nest** and **Surface** change the camera view.
+
+Choose the **sword** or press **E**, then tap an enemy to attack it. Try chasing a guard, biting open a purple seed pod or attacking a red flag.
+
+Press **Space** or tap **Tunnel** to dig down. Move underground with WASD, the arrow keys or the joystick. Point the gold arrow at dirt to dig farther. At an open passage, **Space** builds a wall. Press again to dig through it. A queen hatches every 5 to 10 eggs. Tap the crown to switch queens.
+
+Open **Map** and choose **Colonies** to find all 18 rival nests. Tap **Watch** to see a queen and her eggs. Stay outside the red rings to avoid guard bites on the surface. When rivals dig into your nest, select some ants and tap **Defend**. Use **Acid** on the red attackers or let your team fight up close.
+
+Select a team and choose **Raid** on the map to win another nest. Tap its green arrow to connect the tunnels and select your new queen.
 
 - [How to play and what works](docs/implemented.md)
 - [Original game concept](docs/game-concept.md)
 - [Ideas for future versions](docs/ideas.md)
 - [Code layout and coding style](docs/development.md)
 - [Artwork and audio](docs/assets.md)
+
+## Install the web app
+
+Open the game link in a browser and choose **Install app** in the top right of the main menu. Accept the browser’s install prompt if offered. If the game shows instructions instead, check the browser menu or Share for **Install app** or **Add to Home Screen**. You can also bookmark the game and play in a tab.
+
+Each browser and game address has its own save. Opening the hosted game for the first time starts with an empty save and leaves your local colony alone. Use the same browser and address to return to that colony.
 
 ## Run in a browser
 

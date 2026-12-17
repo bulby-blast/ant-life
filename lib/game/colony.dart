@@ -6,6 +6,9 @@ import 'nest.dart';
 part 'behaviour.dart';
 part 'battle.dart';
 part 'work.dart';
+part 'tunnels.dart';
+part 'territory.dart';
+part 'invasion.dart';
 
 enum Cue { dig, hatch, lay, hit, win }
 
@@ -13,27 +16,76 @@ enum Cue { dig, hatch, lay, hit, win }
 class Colony {
   Colony(this.name, this.species, this.seed);
   static const hz = 30;
-  static const layDelay = 10 * hz;
-  static const hatchDelay = 20 * hz;
+  static const hatchSeconds = 60;
+  static const rechargeSeconds = 25;
+  static const rechargeDelay = rechargeSeconds * hz;
+  static const hatchDelay = hatchSeconds * hz;
   static const goal = 25;
   static const digTicks = 2 * hz;
   final String name;
   final Species species;
   final int seed;
-  final capacity = List.filled(sites.length, 0);
-  final digging = List.filled(sites.length, 0);
-  final ants = [Ant(0, -1)];
+  // Each tunnel is identified by its child room.
+  final walls = <int>{};
+  final sites = [...starterSites];
+  final capacity = List.filled(starterSites.length, 0, growable: true);
+  final digging = List.filled(starterSites.length, 0, growable: true);
+  late final ants = [Ant(0, -1, network: sites)];
+  static const outerNames = [
+    'Fern',
+    'Willow',
+    'Flint',
+    'Acorn',
+    'Ash',
+    'Mint',
+    'Reed',
+    'Briar',
+    'Amber',
+    'Moss',
+    'Jade',
+    'Rust',
+    'Birch',
+    'Dune',
+    'Ivy',
+  ];
+
+  // Keep the original three indices and IDs for existing saves.
+  Spot _outpost(int i) {
+    final distance = i < 6 ? 1520.0 : 2740.0;
+    final angle = i < 6 ? i * pi / 3 + .36 : (i - 6) * 2 * pi / 9;
+    return ground(surface.x + cos(angle) * distance, sin(angle) * distance);
+  }
+
+  late final rivals = [
+    Rival('Clover', ground(820, 445), 12, -10, sites),
+    Rival('Ember', ground(35, -315), 24, -20, sites),
+    Rival('Thorn', ground(1290, -230), 36, -30, sites),
+    for (final (i, name) in outerNames.indexed)
+      Rival(name, _outpost(i), 12 * (2 + i % 3), -40 - i * 10, sites),
+  ];
+  Spot center(int room) => room < 0 ? surface : sites[room].at;
+  int addRoom(Spot at, int parent) {
+    sites.add(Site(at, parent));
+    capacity.add(1);
+    digging.add(0);
+    return sites.length - 1;
+  }
+
   final eggs = <Egg>[];
   int tick = 0;
   int _remainder = 0;
   int laid = 0;
-  int ready = 0;
   int food = 3;
   int water = 3;
-  Spot get berries => Spot(140.0 + seed % 110, surface.y);
-  Spot get dew => Spot(1050.0 - seed % 100, surface.y);
+  Spot get berries => ground(140.0 + seed % 110);
+  Spot get dew => ground(1050.0 - seed % 100);
+  final openedPods = <(int, int)>{};
   int venomReady = 0;
   int victories = 0;
+  Invasion? invasion;
+  int nextInvasion = 30 * hz;
+  int nextAttacker = 0;
+  int nextRecruit = -10000;
   int nextVisitor = 14 * hz;
   int visits = 0;
   int flash = -20;
@@ -44,19 +96,36 @@ class Colony {
   Cue? cue;
 
   Ant get queen => ants.first;
-  bool get complete => ants.length > goal;
+  Iterable<Ant> get queens => ants.where((a) => a.caste == Caste.queen);
+  int get hatched => laid - eggs.length;
+  bool get complete => hatched >= goal;
   bool get fed => food > 0 && water > 0;
-  bool get canLay =>
-      fed &&
-      tick >= ready &&
-      queen.job == null &&
-      !stunned(queen) &&
-      laid < goal &&
-      hasRoom;
+  bool get canLay => canLayWith(queen);
+  bool canLayWith(Ant mother) =>
+      mother.caste == Caste.queen &&
+      tick >= mother.eggReadyAt &&
+      capacity.first > 0 &&
+      (mother.job == null ||
+          mother.exploring ||
+          mother.roaming ||
+          mother.job?.duty == Duty.defend) &&
+      !stunned(mother);
+
+  // Keep every fifth shell gold for an army ant.
+  int queenAfter(int previous) {
+    final gaps = [
+      for (var n = 5; n <= 10; n++)
+        if ((previous + n) % 5 != 0) n,
+    ];
+    return previous + gaps[Random(seed + previous).nextInt(gaps.length)];
+  }
+
+  late int nextQueen = queenAfter(0);
+
   bool stunned(Ant ant) => ant.stunnedUntil > tick;
   int get slots => capacity.fold(0, (sum, n) => sum + n);
   int get workers => ants.where((a) => a.caste == Caste.worker).length;
-  int get army => ants.length - workers - 1;
+  int get army => ants.where((a) => a.caste == Caste.army).length;
   int seconds(int until) => max(0, ((until - tick) / hz).ceil());
 
   void say(String text, {int duration = 3}) {
@@ -64,22 +133,39 @@ class Colony {
     messageUntil = tick + duration * hz;
   }
 
-  void advance(Duration elapsed) {
+  void advance(
+    Duration elapsed, {
+    Set<Ant> walkers = const {},
+    Spot? direction,
+  }) {
     _remainder += elapsed.inMicroseconds * hz;
     while (_remainder >= Duration.microsecondsPerSecond) {
       _remainder -= Duration.microsecondsPerSecond;
-      _step();
+      _step(walkers, direction);
     }
   }
 
-  void _step() {
+  void _step(Set<Ant> walkers, Spot? direction) {
     tick++;
     _hatch();
     _battle();
+    _raids();
+    _undergroundBattle();
+    _finishLinks();
     for (final ant in ants) {
       if (stunned(ant)) continue;
-      if (ant.path.isNotEmpty) {
-        if (ant.step(center(ant.path.first), 5)) {
+      if (direction != null && walkers.contains(ant) && ant.room >= 0) {
+        _walkNest(ant, direction);
+      } else if (ant.path.isNotEmpty) {
+        final destination = ant.path.first;
+        if (destination != ant.room &&
+            walls.contains(max(ant.room, destination))) {
+          continue;
+        }
+        final arrived = ant.room == -1 && destination == -1
+            ? ant.walk(surface, 5)
+            : ant.step(center(destination), 5);
+        if (arrived) {
           ant.room = ant.path.removeAt(0);
         }
       } else if (ant.job case final job?) {
@@ -90,24 +176,35 @@ class Colony {
     }
   }
 
-  bool lay() {
-    if (!canLay) return false;
-    food--;
-    water--;
-    final room = capacity.asMap().keys.firstWhere(available);
+  bool lay([Ant? mother]) {
+    mother ??= queen;
+    if (!canLayWith(mother)) return false;
+    if (fed) {
+      food--;
+      water--;
+    }
+    // A queen in an expansion can start her own nursery there.
+    final local =
+        mother.room >= starterSites.length ||
+        mother != queen && mother.room >= 0;
+    final room = local
+        ? mother.room
+        : capacity.asMap().keys.firstWhere(available, orElse: () => 0);
     eggs.add(Egg(++laid, room, tick + hatchDelay));
-    ready = tick + layDelay;
-    queen.go(room);
+    mother.eggReadyAt = tick + rechargeDelay;
+    mother.job = null;
+    mother.go(room);
     cue = Cue.lay;
     say(
       laid % 5 == 0
           ? 'An army egg! Watch for the gold shell.'
-          : 'Egg laid! It hatches in 20 seconds.',
+          : 'Egg laid! Hatches in ${hatchSeconds}s. Queen ready in ${rechargeSeconds}s.',
     );
     return true;
   }
 
   void _hatch() {
+    var newQueen = false;
     while (eggs.isNotEmpty && tick >= eggs.first.due) {
       final egg = eggs.removeAt(0);
       for (final carrier in ants) {
@@ -116,12 +213,19 @@ class Colony {
           carrier.job = null;
         }
       }
-      final ant = Ant(egg.id, egg.room);
+      final royal = hatched == nextQueen;
+      if (royal) {
+        nextQueen = queenAfter(hatched);
+        newQueen = true;
+      }
+      final ant = Ant(egg.id, egg.room, network: sites, royal: royal);
       ants.add(ant);
-      cue = complete ? Cue.win : Cue.hatch;
+      cue = hatched == goal || newQueen ? Cue.win : Cue.hatch;
       say(
-        complete
-            ? 'Colony complete! All $goal ants have hatched.'
+        newQueen
+            ? 'A new queen hatched! Tap the crown to switch queens.'
+            : hatched == goal
+            ? 'You hatched $goal ants! Keep growing.'
             : ant.caste == Caste.army
             ? 'An army ant hatched!'
             : 'A worker hatched! Watch her help the queen.',

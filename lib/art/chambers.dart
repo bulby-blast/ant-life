@@ -1,153 +1,321 @@
 import 'dart:math';
-
-import 'package:material_ui/material_ui.dart';
+import 'dart:ui';
 
 import '../game/colony.dart';
 import '../game/nest.dart';
+import 'ant_model.dart';
+import 'mesh.dart';
 
-const _dark = Color(0xff331919);
-const _amber = Color(0xffffce58);
-
-class Chambers {
-  Chambers(this.game, this.sx, this.sy, this.scale);
-  final Colony game;
-  final double sx, sy, scale;
-
-  Offset point(Spot p) => Offset(p.x * sx, p.y * sy);
-
-  void paint(Canvas canvas) {
-    canvas.save();
-    final turf = point(surface);
-    canvas.clipRect(Rect.fromLTWH(0, turf.dy, 1200 * sx, 700 * sy));
-    final rooms = game.capacity;
-    final tunnel = Path();
-    for (final i in rooms.asMap().keys) {
-      final start = point(center(sites[i].parent));
-      final excavating = game.digging[i] > 0;
-      if (rooms[i] == 0 && !excavating) continue;
-      final end = point(rooms[i] > 0 ? center(i) : game.excavation(i));
-      tunnel.moveTo(start.dx, start.dy - 12 * scale);
-      final middle = (start + end) * .5;
-      final offset = Offset.fromDirection(
-        (end - start).direction + pi / 2,
-        14 * scale,
-      );
-      tunnel.quadraticBezierTo(
-        middle.dx + offset.dx,
-        middle.dy + offset.dy - 12 * scale,
-        end.dx,
-        end.dy - 12 * scale,
-      );
+/// Open-topped rooms let the player look into the nest from any angle.
+void nest(Mesh mesh, Canvas canvas, Colony game) {
+  final size = mesh.camera.size;
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()
+      ..shader = Gradient.radial(
+        size.center(Offset.zero),
+        size.longestSide * .72,
+        const [Color(0xff69331d), Color(0xff311a1c), Color(0xff110e18)],
+        const [0, .55, 1],
+      ),
+  );
+  _soil(mesh);
+  mesh.flush(canvas);
+  for (final rival in game.rivals.where((r) => !r.captured)) {
+    _enemyTunnels(mesh, canvas, rival, game.tick);
+  }
+  if (game.invasion case final wave?) {
+    final origin = game.rivals[wave.source].tunnels.first.at;
+    final destination = game.center(wave.entry);
+    final progress = ((game.tick - wave.start) / Invasion.warning).clamp(
+      0.0,
+      1.0,
+    );
+    final end = origin + (destination - origin) * progress;
+    final span = end - origin;
+    final pieces = (span.magnitude / 120).ceil();
+    for (var i = 0; i < pieces; i++) {
+      final a = origin + span * (i / pieces);
+      final b = origin + span * ((i + 1) / pieces);
+      if (!mesh.camera.visible(a, 155)) continue;
+      mesh.rod(a, b, 32, 32, 0xffa9351c);
+      mesh.rod(a.above(22), b.above(22), 16, 16, 0xff4c221a);
     }
-    for (final (width, color) in [
-      (70.0, const Color(0xffd48a44)),
-      (62.0, const Color(0xff512217)),
-      (50.0, _dark),
-    ]) {
-      canvas.drawPath(
-        tunnel,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..color = color
-          ..strokeWidth = width * scale,
-      );
+    mesh.disc(
+      destination,
+      126,
+      0xffff643b,
+      inner: 119 + 3 * sin(game.tick / 5),
+    );
+  }
+  mesh.flush(canvas);
+  final doorways = <int, List<Spot>>{};
+  for (final (i, room) in game.sites.indexed) {
+    if (game.capacity[i] == 0 && game.digging[i] == 0) continue;
+    final start = game.center(room.parent);
+    final end = game.capacity[i] == 0 ? game.excavation(i) : room.at;
+    final axis = end - start;
+    if (!mesh.camera.visible(start + axis * .5, axis.magnitude * .5 + 50)) {
+      continue;
     }
-    for (final i in rooms.asMap().keys) {
-      if (rooms[i] == 0) continue;
-      final spot = point(center(i)).translate(0, -16 * scale);
-      final rect = Rect.fromCenter(
-        center: spot,
-        width: (rooms[i] == 1 ? 174 : 211) * scale,
-        height: 125 * scale,
+    if (i != 0) {
+      final direction = Spot(axis.x, 0, axis.z).unit;
+      (doorways[room.parent] ??= []).add(direction);
+      (doorways[i] ??= []).add(direction * -1);
+    }
+    final side = i == 0 ? east : axis.cross(up).unit;
+    final rim = i == 0 ? north : up;
+    for (var s = 0; s < 12; s++) {
+      final a = start + axis * (s / 12), b = start + axis * ((s + 1) / 12);
+      for (var j = 0; j < 6; j++) {
+        Spot edge(Spot p, int k) {
+          final angle = pi * k / 6;
+          return p + side * (cos(angle) * 38) + rim * (28 - 28 * sin(angle));
+        }
+
+        final color = [
+          0xffe1984b,
+          0xffaa572e,
+          0xff743628,
+          0xff753626,
+          0xffa95a2d,
+          0xffea9a50,
+        ][j];
+        final p = mesh.vertex(edge(a, j), color);
+        final q = mesh.vertex(edge(a, j + 1), color);
+        final r = mesh.vertex(edge(b, j), color);
+        final t = mesh.vertex(edge(b, j + 1), color);
+        mesh.tri(p, q, r);
+        mesh.tri(r, q, t);
+      }
+    }
+    if (game.capacity[i] == 0) {
+      for (var k = 0; k < 8; k++) {
+        final a = k * 2.4;
+        final p =
+            end +
+            Spot(
+              21 * cos(a),
+              -((game.tick + 7 * k) % 25).toDouble(),
+              21 * sin(a),
+            );
+        mesh.oval(Frame(p), 4, 4, 4, 0xffffb953, sides: 6);
+      }
+    }
+  }
+  mesh.flush(canvas);
+  for (final (i, room) in game.sites.indexed) {
+    if (game.capacity[i] == 0 || !mesh.camera.visible(room.at, 140)) continue;
+    final radius = game.capacity[i] == 1 ? 100.0 : 117.0;
+    final p = room.at;
+    final rand = Random(game.seed + i);
+    for (var j = 0; j < 32; j++) {
+      final a = j * pi / 16, b = (j + 1) * pi / 16;
+      final u = Spot(cos(a), 0, sin(a)), v = Spot(cos(b), 0, sin(b));
+      final edge = radius * (.96 + rand.nextDouble() * .08);
+      final foot = mesh.vertex(p + u * radius, 0xff753823);
+      final next = mesh.vertex(p + v * radius, 0xff753823);
+      mesh.tri(mesh.vertex(p, 0xffc4773d), foot, next);
+      if (doorways[i]?.any((d) => d.dot(u) > .92) ?? false) continue;
+      final outer = mesh.vertex(p + u * radius + up * 30, 0xffffaf54);
+      final last = mesh.vertex(p + v * radius + up * 30, 0xffe78739);
+      mesh.tri(foot, next, outer);
+      mesh.tri(next, outer, last);
+      mesh.oval(
+        Frame(p + u * edge + up * 26),
+        12,
+        10 + rand.nextDouble() * 7,
+        12,
+        j % 3 == 0 ? 0xffa55736 : 0xffca763c,
+        sides: 6,
+        gloss: 0,
       );
-      final chamber = _chamber(rect, i);
-      canvas.drawPath(
-        chamber,
-        Paint()
-          ..color = const Color(0xffc67435)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 8 * scale,
-      );
-      canvas.drawPath(
-        chamber,
-        Paint()
-          ..shader = const RadialGradient(
-            center: Alignment(0, .6),
-            radius: .8,
-            colors: [Color(0xffa35728), Color(0xff5b271c), Color(0xff261319)],
-          ).createShader(rect),
-      );
-      final rand = Random(i);
-      for (var k = 0; k < 38; k++) {
-        final a = rand.nextDouble() * pi;
-        canvas.drawCircle(
-          spot + Offset(cos(a) * rect.width * .44, sin(a) * rect.height * .44),
-          rand.nextDouble() * 5 * scale,
-          Paint()
-            ..color = k.isOdd
-                ? const Color(0xff69371b)
-                : const Color(0xff8e5029),
+      if (j % 8 == 1) {
+        final base = p + u * (radius - 12);
+        mesh.rod(base, base.above(42), 3, 2, 0xfff5c17a);
+        mesh.oval(Frame(base.above(42)), 10, 8, 10, 0xffffbb2f, sides: 8);
+      }
+    }
+  }
+  mesh.flush(canvas);
+  // Keep a wall visible even when a short tunnel passes under a chamber rim.
+  for (final i in game.walls) {
+    final start = game.center(game.sites[i].parent);
+    final axis = game.center(i) - start;
+    final side = axis.cross(up).unit;
+    final mid = start + axis * .5;
+    for (var row = 0; row < 3; row++) {
+      for (var col = -1; col <= 1; col++) {
+        final brick = mid + side * (col * 26.0) + up * (8 + row * 19.0);
+        mesh.oval(
+          Frame(brick),
+          17,
+          14,
+          17,
+          (row + col).isEven ? 0xff975040 : 0xffc27246,
+          sides: 8,
         );
       }
-      _mushrooms(canvas, spot.translate(-rect.width * .37, rect.height * .23));
     }
-    if (rooms.first > 0 || game.digging.first > 0) {
-      canvas.drawOval(
-        Rect.fromCenter(center: turf, width: 65 * scale, height: 12 * scale),
-        Paint()..color = _dark,
-      );
+  }
+  mesh.flush(canvas);
+}
+
+// Scatter small stones and branching roots in the soil behind the cutaway.
+// A fixed seed per patch keeps the details in place as the camera turns.
+void _soil(Mesh mesh) {
+  final cam = mesh.camera;
+  final focus = cam.focus;
+  final x = (focus.x / 245).round(), z = (focus.z / 245).round();
+  final range = (cam.distance / 245).ceil().clamp(4, 8);
+  for (var i = x - range; i <= x + range; i++) {
+    for (var j = z - range; j <= z + range; j++) {
+      final p = Spot(i * 245.0, focus.y + 170, j * 245.0);
+      if (!cam.visible(p, 225)) continue;
+      final rng = Random(i * 73856093 ^ j * 19349663);
+      double offset() => rng.nextDouble() * 240 - 120;
+      for (var k = 0; k < 15; k++) {
+        final at = p + Spot(offset(), offset() * .12, offset());
+        final r = 1.2 + rng.nextDouble() * 5;
+        mesh.oval(
+          Frame(at),
+          r * 1.4,
+          r * .7,
+          r,
+          k.isEven ? 0xff4b291e : 0xff74412b,
+          sides: 4,
+          gloss: 0,
+        );
+      }
+      if (rng.nextDouble() > .32) continue;
+      var a = p + Spot(offset(), 0, offset());
+      var angle = rng.nextDouble() * pi * 2;
+      for (var k = 0; k < 7; k++) {
+        angle += offset() / 220;
+        final b = a + Spot(37 * cos(angle), offset() / 11, 37 * sin(angle));
+        mesh.rod(a, b, 7.0 - k, 6.0 - k, 0xff805039, sides: 5);
+        if (k.isOdd) {
+          final turn = angle + (k == 3 ? .86 : -.9);
+          mesh.rod(
+            b,
+            b + Spot(59 * cos(turn), 7, 59 * sin(turn)),
+            3,
+            0,
+            0xff946047,
+          );
+        }
+        a = b;
+      }
     }
-    canvas.restore();
+  }
+}
+
+// Enemy passages are drawn on their own layer, outside the player's paths.
+void _enemyTunnels(Mesh mesh, Canvas canvas, Rival rival, int tick) {
+  const red = 0xffee593d;
+  bool visible(Spot at, double radius) =>
+      at.distanceTo(mesh.camera.focus) <
+          max(1200, mesh.camera.distance * 1.2) + radius &&
+      mesh.camera.visible(at, radius);
+  void passage(Spot from, Spot to) {
+    final axis = to - from;
+    final n = (axis.magnitude / 48).ceil();
+    for (var i = 0; i < n; i++) {
+      final a = from + axis * (i / n);
+      final b = from + axis * ((i + 1) / n);
+      mesh.rod(a, b, 27, 27, 0xff9f4327, sides: 8);
+      mesh.rod(a.above(21), b.above(21), 15, 15, 0xff512921);
+    }
   }
 
-  Path _chamber(Rect rect, int seed) {
-    final rand = Random(seed);
-    final points = List.generate(24, (i) {
-      final angle = i * pi / 12;
-      return rect.center +
-          Offset(rect.width * cos(angle), rect.height * sin(angle)) *
-              (.47 + rand.nextDouble() * .067);
-    });
-    final start = (points.first + points.last) / 2;
-    final shape = Path()..moveTo(start.dx, start.dy);
-    for (var i = 0; i < points.length; i++) {
-      final p = points[i];
-      final next = (p + points[(i + 1) % points.length]) / 2;
-      shape.quadraticBezierTo(p.dx, p.dy, next.dx, next.dy);
-    }
-    return shape..close();
+  final nursery = rival.tunnels[1].at;
+  final tip = rival.digTip;
+  final start = rival.tunnels[rival.nextRoom.parent].at;
+  for (final site in rival.tunnels.skip(1)) {
+    if (visible(site.at, 370)) passage(rival.tunnels[site.parent].at, site.at);
   }
-
-  void _mushrooms(Canvas canvas, Offset base) {
-    for (final i in [0, 1, 2]) {
-      final pos = base.translate(i * 7 * scale, i * 4 * scale);
-      final cap = pos.translate(0, -(i == 1 ? 17 : 9) * scale);
-      canvas.drawLine(
-        pos,
-        cap,
-        Paint()
-          ..color = const Color(0xffd88d4c)
-          ..strokeWidth = 3 * scale,
+  if (visible(tip, 310)) passage(start, tip);
+  // Draw the floor over the tunnel ends, then the queen and her brood.
+  mesh.flush(canvas);
+  for (final site in rival.tunnels) {
+    final at = site.at;
+    if (!visible(at, 135)) continue;
+    final radius = at == nursery ? 109.0 : 82.0;
+    final rand = Random(at.x.round() ^ at.z.round());
+    mesh.disc(at, radius, 0xff95492b);
+    mesh.disc(at.above(2), radius, red, inner: radius - 6);
+    for (var j = 0; j < 24; j++) {
+      final a = j * pi / 12;
+      final r = radius - 2 + rand.nextDouble() * 6;
+      mesh.oval(
+        Frame(at + Spot(r * cos(a), -8, r * sin(a))),
+        10 + rand.nextDouble() * 7,
+        8 + rand.nextDouble() * 9,
+        13,
+        j.isEven ? 0xffaf4223 : 0xffcc6033,
+        sides: 6,
+        gloss: 0,
       );
-      canvas.drawCircle(
-        cap,
-        12 * scale,
-        Paint()..color = const Color(0x29ffb52c),
-      );
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: cap,
-          width: (i == 1 ? 14 : 9) * scale,
-          height: 7 * scale,
-        ),
-        Paint()..color = _amber,
-      );
-      canvas.drawCircle(
-        cap.translate(-scale, -scale),
-        1.7 * scale,
-        Paint()..color = const Color(0xfffffad2),
+      final d = rand.nextDouble() * radius;
+      mesh.oval(
+        Frame(at + Spot(d * cos(a), -2, d * sin(a))),
+        3,
+        2,
+        2,
+        0xff73331d,
+        sides: 4,
+        gloss: 0,
       );
     }
+  }
+  mesh.flush(canvas);
+  if (visible(nursery, 115)) {
+    insect(
+      mesh,
+      bodyFrame(nursery + const Spot(21, 0, 0), pi / 2, false),
+      Species.bull,
+      .83,
+      0,
+      caste: Caste.queen,
+      walking: false,
+      time: tick / 9,
+    );
+    for (var i = 0; i < rival.eggs; i++) {
+      final row = i ~/ 4;
+      final column = i % 4;
+      final p = nursery + Spot(-29 - row * 19.0, -9, (column - 1.5) * 26.0);
+      mesh.oval(Frame(p), 8, 10, 12, 0xffffebc5, sides: 10, gloss: 105);
+    }
+  }
+  for (var i = 0; i < rival.reserve; i++) {
+    final room = rival.tunnels[i % rival.tunnels.length].at;
+    if (!visible(room, 90)) continue;
+    final angle = 2.4 * i + tick / (65 + i);
+    final radius = room == nursery ? 82.0 : 54.0;
+    final at = room + Spot(cos(angle) * radius, 0, sin(angle) * radius);
+    insect(
+      mesh,
+      bodyFrame(at, angle + pi / 2, false),
+      Species.bull,
+      .35,
+      angle * radius,
+      time: tick / 10 + i,
+    );
+  }
+  if (!visible(tip, 310)) return;
+  final direction = rival.nextRoom.at - start;
+  final heading = atan2(direction.z, direction.x);
+  insect(
+    mesh,
+    bodyFrame(tip.above(19), heading, false),
+    Species.bull,
+    .58,
+    rival.progress * 1.5,
+  );
+  for (var j = 0; j < 7; j++) {
+    final angle = heading + sin(j * 2.4) * .6;
+    final lift = (rival.progress + j * 5) % 28;
+    final speck = tip + Spot(43 * cos(angle), -16.0 - lift, 43 * sin(angle));
+    mesh.oval(Frame(speck), 4, 4, 4, 0xffed9357, sides: 6);
   }
 }

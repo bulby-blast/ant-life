@@ -1,4 +1,4 @@
-import 'package:ant_life/game/colony.dart';
+import 'package:ant_life/art/nest_scene.dart';
 import 'package:ant_life/main.dart';
 import 'package:ant_life/services/device.dart';
 import 'package:flutter/gestures.dart';
@@ -44,6 +44,8 @@ void main() {
         await tap('Dig');
         await step(2500);
         await tap('Lay egg');
+        expect(find.text('25s'), findsOneWidget);
+        await tap('Lay egg');
         final game = device.saved!;
         expect(game.species.title, 'Bull ant');
         expect(game.eggs, hasLength(1));
@@ -57,11 +59,20 @@ void main() {
         await step();
         await tap('Nest');
         await step(15000);
-        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
         await step();
-        expect(game.attacking, isTrue);
-        await step(9000);
+        final scene = tester.widget<WorldView>(find.byType(WorldView)).painter;
+        expect(scene.order, Order.attack);
+        expect(game.queen.fighting, isFalse);
+        await tester.tapAt(
+          scene.camera.screen(game.bug!.at.above(24)),
+          kind: kind,
+        );
+        await step(100);
+        expect(game.queen.fighting, isTrue);
+        await step(45000);
         expect(game.workers, 1);
+        expect(game.eggs, isEmpty);
         await tester.tap(find.byTooltip('Pause'), kind: kind);
         await step();
         await tap('Main menu');

@@ -1,8 +1,29 @@
 import 'dart:math';
 
-typedef Spot = Point<double>;
+/// World coordinates. X runs east, Z runs north, and Y increases underground.
+class Spot {
+  const Spot(this.x, this.y, [this.z = 0]);
+  final double x, y, z;
+  Spot operator +(Spot b) => Spot(x + b.x, y + b.y, z + b.z);
+  Spot operator -(Spot b) => Spot(x - b.x, y - b.y, z - b.z);
+  Spot operator *(double k) => Spot(x * k, y * k, z * k);
+  Spot above(double height) => Spot(x, y - height, z);
+  double dot(Spot b) => x * b.x + y * b.y + z * b.z;
+  Spot cross(Spot b) =>
+      Spot(y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x);
+  double get magnitude => sqrt(dot(this));
+  Spot get unit => this * (1 / max(.000001, magnitude));
+  double distanceTo(Spot other) => (this - other).magnitude;
+  @override
+  bool operator ==(Object other) =>
+      other is Spot && x == other.x && y == other.y && z == other.z;
+  @override
+  int get hashCode => Object.hash(x, y, z);
+  @override
+  String toString() => 'Spot($x, $y, $z)';
+}
 
-/// Positions in a 1200 by 700 slice. Each site connects to one parent.
+/// Each nest site connects to one parent beneath the entrance.
 class Site {
   const Site(this.at, this.parent);
   final Spot at;
@@ -10,21 +31,36 @@ class Site {
 }
 
 const surface = Spot(600, 215);
-const sites = [
+
+/// The painter and the walking rules sample the same continuous hillside.
+Spot ground(double x, [double z = 0]) {
+  final d = x - surface.x;
+  final hills =
+      38 * sin(d / 260) * cos(z / 220) +
+      46 * sin(z / 310) +
+      14 * sin((d - z) / 123);
+  final away = min(1.0, sqrt(d * d + z * z) / 460);
+  return Spot(x, surface.y + hills * away, z);
+}
+
+const podSpacing = 900.0;
+const firstPodX = 365.0;
+Spot podCenter(int column, [int row = 0]) =>
+    ground(firstPodX + column * podSpacing, row * podSpacing).above(30);
+
+const starterSites = [
   Site(Spot(600, 341), -1),
-  Site(Spot(352, 374), 0),
-  Site(Spot(848, 374), 0),
-  Site(Spot(600, 495), 0),
-  Site(Spot(128, 450), 1),
-  Site(Spot(1072, 450), 2),
-  Site(Spot(342, 530), 1),
-  Site(Spot(858, 530), 2),
+  Site(Spot(352, 374, 70), 0),
+  Site(Spot(848, 374, 70), 0),
+  Site(Spot(600, 495, -160), 0),
+  Site(Spot(128, 450, 155), 1),
+  Site(Spot(1072, 450, 155), 2),
+  Site(Spot(342, 530, -125), 1),
+  Site(Spot(858, 530, -125), 2),
 ];
 
-Spot center(int id) => id == -1 ? surface : sites[id].at;
-
 /// The shortest route on this tree meets at the first common ancestor.
-List<int> route(int from, int to) {
+List<int> route(int from, int to, [List<Site> sites = starterSites]) {
   List<int> ancestors(int id) {
     final path = [id];
     while (id >= 0) {
@@ -58,51 +94,100 @@ enum Species {
   final double scale;
 }
 
-enum Duty { move, dig, carry, food, water, attack }
+enum Duty {
+  move,
+  roam,
+  explore,
+  dig,
+  carry,
+  food,
+  water,
+  attack,
+  raid,
+  defend,
+  strike,
+}
 
 class Job {
-  Job(this.duty, this.room, {this.target, this.egg, this.manual = true});
+  Job(
+    this.duty,
+    this.room, {
+    this.target,
+    this.egg,
+    this.foeId,
+    this.manual = true,
+  });
   final Duty duty;
   final int room;
   final Spot? target;
   final Egg? egg;
+  // A guard or invader can move while our ants are chasing it.
+  final int? foeId;
   final bool manual;
   bool loaded = false;
   int until = 0;
 }
 
 class Ant {
-  Ant(this.id, this.room) : at = center(room);
+  Ant(this.id, this.room, {this.network = starterSites, this.royal = false})
+    : at = room < 0 ? surface : network[room].at;
+  final List<Site> network;
+  final bool royal;
   final int id;
   int room;
   Spot at;
-  bool right = true;
+  double heading = -.55;
+  double stride = 0;
   Job? job;
   int stunnedUntil = 0;
+  int eggReadyAt = 0;
+  int biteTick = -100;
   int nextChoice = 0;
   bool get fighting => job?.duty == Duty.attack;
+  bool get roaming => job?.duty == Duty.roam;
+  bool get exploring => job?.duty == Duty.explore;
 
   void assign(Job next, int destination) {
+    // Steering changes the destination repeatedly while climbing out.
+    final exiting = exploring && next.duty == Duty.explore && room >= 0;
     job = next;
-    go(destination);
+    if (!exiting) go(destination);
   }
 
   final path = <int>[];
-  Caste get caste => id == 0
+  Caste get caste => id == 0 || royal
       ? Caste.queen
-      : id % 5 == 0
+      : id > 0 && id % 5 == 0
       ? Caste.army
       : Caste.worker;
 
   void go(int destination) {
-    path
-      ..clear()
-      ..addAll(route(room, destination));
+    path.clear();
+    // Surface orders go straight to the target. Only a trip underground
+    // should start by walking back to the entrance.
+    if (room == -1 && destination == -1) return;
+    path.addAll(route(room, destination, network));
+  }
+
+  void face(Spot target) {
+    final delta = target - at;
+    if (delta.x.abs() + delta.z.abs() > .01) heading = atan2(delta.z, delta.x);
+  }
+
+  bool walk(Spot target, double distance) {
+    final delta = Spot(target.x - at.x, 0, target.z - at.z);
+    final length = delta.magnitude;
+    face(target);
+    stride += min(length, distance);
+    final next = length <= distance ? target : at + delta * (distance / length);
+    at = ground(next.x, next.z);
+    return length <= distance;
   }
 
   bool step(Spot target, double distance) {
     final delta = target - at;
-    if (delta.x.abs() > .1) right = delta.x > 0;
+    face(target);
+    stride += min(distance, delta.magnitude);
     if (delta.magnitude <= distance) {
       at = target;
       return true;
@@ -120,10 +205,17 @@ class Egg {
   bool moved = false;
 }
 
-enum Landmark { pond, clover, mushroom, rock, flower, grass }
+enum Landmark { tree, clover, mushroom, rock, flower, grass }
 
 /// A location always gets the same feature, even after scrolling away.
-Landmark landmark(int seed, int x, int y) {
-  final hash = ((x * 73856093) ^ (y * 19349663) ^ seed) & 0x7fffffff;
-  return Landmark.values[Random(hash).nextInt(Landmark.values.length)];
+Landmark landmark(int seed, int x, int z) {
+  final hash = ((x * 73856093) ^ (z * 19349663) ^ seed) & 0x7fffffff;
+  return switch ((hash ^ (hash >> 8)) % 16) {
+    0 => Landmark.tree,
+    < 4 => Landmark.mushroom,
+    < 7 => Landmark.flower,
+    < 10 => Landmark.rock,
+    < 12 => Landmark.clover,
+    _ => Landmark.grass,
+  };
 }

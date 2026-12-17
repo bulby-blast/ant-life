@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../game/colony.dart';
+
 const spruce = Color(0xff10392f);
 const ink = Color(0xff06231e);
 const cream = Color(0xfffff4cc);
@@ -216,17 +218,27 @@ Future<void> guide(BuildContext context) => showDialog<void>(
       (
         Icons.construction_rounded,
         'Dig your nest',
-        'Tap the shovel. Next time, pick a + to dig or widen a chamber. A red ! means a cave-in.',
+        'Use the joystick, WASD or arrows inside your nest. Point the gold arrow at dirt and press Space or tap Tunnel to dig.',
+      ),
+      (
+        Icons.shield_rounded,
+        'Build a wall',
+        'Face an open passage and press Space or tap Wall. To let ants through again, face the wall and press Space or tap Dig wall.',
       ),
       (
         Icons.egg_rounded,
-        'Raise 25 ants',
-        'Tap the crown, then the egg. Each egg costs one food and one water. Wait 10 seconds to lay again and 20 for hatching.',
+        'Grow your colony',
+        'Each egg hatches in ${Colony.hatchSeconds} seconds. The egg button counts down ${Colony.rechargeSeconds} seconds until that queen can lay again. A queen hatches every 5 to 10 eggs. Tap the crown to switch queens.',
       ),
       (
         Icons.pest_control_rounded,
         'Give orders',
-        'Tap an ant or drag a box. To add ants, tap the group + button or hold Ctrl. The pin sends them to the surface or a room. Hover or hold for hints.',
+        'Tap an ant. Use group + or Shift and drag a box to select a team. Tap Deselect or press Shift to let them finish their orders on their own.',
+      ),
+      (
+        Icons.arrow_forward_rounded,
+        'Explore in 3D',
+        'Drag to look around. Pinch or scroll to zoom. Walk with the joystick, WASD or arrow keys, or tap the ground. Tap the house or press Home to send your selected ants back to the nest.',
       ),
       (
         Icons.autorenew_rounded,
@@ -236,12 +248,27 @@ Future<void> guide(BuildContext context) => showDialog<void>(
       (
         Icons.shield_rounded,
         'Defend the surface',
-        'The sword or Space sends your team. Check the count above the bug. Cockroaches need ten ants! Red means it bites. Tap the flask to aim a shot.',
+        'Choose the sword or press E for a bite. Choose Acid or press F to shoot. Then tap a bug, a red ant, a red flag or a purple pod. Tap the same button again to cancel.',
+      ),
+      (
+        Icons.flag_rounded,
+        'Watch the red ring',
+        'Rivals dig their own tunnels. Each new room makes their guards spot you farther away, up to five upgrades. Step inside the ring and they chase you. Run out or spray them with acid.',
       ),
       (
         Icons.map_rounded,
-        'Explore',
-        'Drag the map to explore. Tap the home button to find your colony. Use pause to save and leave.',
+        'Spy on a nursery',
+        'Open Map, choose Colonies and tap Watch to see a rival queen. Her eggs hatch in one minute. Some of the new ants will tunnel into your nest!',
+      ),
+      (
+        Icons.shield_rounded,
+        'Stop a tunnel raid',
+        'Select a team and tap Defend to go to the red ring. Ants fight up close. Try an army ant, a pair of workers or a spray of acid. A wall blocks the raiders too.',
+      ),
+      (
+        Icons.flag_rounded,
+        'Win a rival nest',
+        'Select your ants, open Map and tap Raid. Win their queen and workers. Tap the green arrow to finish digging the connection or let the workers do it.',
       ),
     ])
       Padding(

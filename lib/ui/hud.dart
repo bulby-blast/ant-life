@@ -43,12 +43,9 @@ class ColonyBar extends StatelessWidget {
                         'Workers',
                         '${game.workers}',
                       ),
+                      (Icons.star_rounded, 'Queens', '${game.queens.length}'),
                       (Icons.shield_rounded, 'Army', '${game.army}'),
-                      (
-                        Icons.egg_rounded,
-                        'Eggs',
-                        '${game.eggs.length}/${game.slots}',
-                      ),
+                      (Icons.egg_rounded, 'Eggs', '${game.eggs.length}'),
                       (Icons.restaurant_rounded, 'Food', '${game.food}'),
                       (Icons.water_drop_rounded, 'Water', '${game.water}'),
                       (Icons.emoji_events_rounded, 'Wins', '${game.victories}'),
@@ -110,6 +107,7 @@ enum ActionKey {
   queen,
   add,
   all,
+  clear,
   free,
   move,
   dig,
@@ -138,8 +136,15 @@ class ActionDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final ants = selection.ants;
     final width = MediaQuery.sizeOf(context).width;
-    final size = ((width - 120) / 12).clamp(46.0, 56.0);
-    final queen = ants.contains(game.queen);
+    final size = ((width - 120) / 13).clamp(46.0, 56.0);
+    final queens = ants.where((a) => a.caste == Caste.queen);
+    final ready = queens.any(game.canLayWith);
+    final waits = queens
+        .map((q) => game.seconds(q.eggReadyAt))
+        .where((s) => s > 0);
+    final recharge = ready || waits.isEmpty
+        ? null
+        : waits.reduce((a, b) => a < b ? a : b);
     final worker = ants.any((a) => a.caste == Caste.worker);
     final active = ants.isNotEmpty;
     Widget button(
@@ -181,7 +186,10 @@ class ActionDock extends StatelessWidget {
                       horizontal: 5,
                       vertical: 2,
                     ),
-                    child: Text('$count', style: label(13)),
+                    child: Text(
+                      key == ActionKey.lay ? '${count}s' : '$count',
+                      style: label(13),
+                    ),
                   ),
                 ),
               ),
@@ -228,6 +236,11 @@ class ActionDock extends StatelessWidget {
             button(ActionKey.all, 'Select all', icon: Icons.select_all_rounded),
             if (active) ...[
               button(
+                ActionKey.clear,
+                'Deselect ants (Shift)',
+                icon: Icons.deselect_rounded,
+              ),
+              button(
                 ActionKey.free,
                 'Return to automatic work',
                 icon: Icons.autorenew_rounded,
@@ -246,16 +259,14 @@ class ActionDock extends StatelessWidget {
                     order == Order.dig ||
                     game.slots == 0 && game.digging.first == 0,
               ),
-              if (queen)
+              if (queens.isNotEmpty)
                 button(
                   ActionKey.lay,
                   'Lay egg',
                   icon: Icons.egg_rounded,
-                  enabled: game.canLay,
-                  highlight: game.canLay,
-                  count: game.ready > game.tick
-                      ? game.seconds(game.ready)
-                      : null,
+                  count: recharge,
+                  enabled: ready,
+                  highlight: ready,
                 ),
               if (worker)
                 button(
@@ -281,14 +292,26 @@ class ActionDock extends StatelessWidget {
                 ActionKey.attack,
                 'Attack',
                 glyph: picture(PictureKind.attack),
-                highlight: game.bug != null,
+                highlight: order == Order.attack,
               ),
               button(
                 ActionKey.shoot,
-                'Toxic shot',
-                icon: Icons.science_rounded,
+                'Shoot acid',
+                glyph: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.science_rounded,
+                      size: size * .44,
+                      color: order == Order.aim ? ink : const Color(0xffd4ff57),
+                    ),
+                    Text(
+                      'Acid',
+                      style: label(13, order == Order.aim ? ink : cream),
+                    ),
+                  ],
+                ),
                 highlight: order == Order.aim,
-                enabled: game.venomReady <= game.tick,
                 count: game.venomReady > game.tick
                     ? game.seconds(game.venomReady)
                     : null,
@@ -305,11 +328,21 @@ class ActionDock extends StatelessWidget {
       case Order.move:
         return 'Tap the surface or an open chamber.';
       case Order.dig:
-        return 'Choose + to dig. A red ! means a cave-in.';
+        return 'Choose + to dig or widen a room. Tunnel digs ahead.';
       case Order.carry:
         return 'Choose a chamber with an arrow.';
+      case Order.attack:
+        return 'Tap an enemy, a red flag or a seed pod to attack. Tap the sword again to cancel.';
       case Order.aim:
-        return 'Tap a target or drag and release to fire.';
+        if (game.tick < game.venomReady) return 'Acid recharging…';
+        if (game.tick < game.messageUntil &&
+            game.tick < game.venomReady + Colony.hz) {
+          return game.message;
+        }
+        if (game.invasion != null) {
+          return 'Tap a red invader underground or a red flag outside.';
+        }
+        return 'Tap a bug, red flag or purple pod. Tap Acid again to stop.';
       case Order.select:
         break;
     }
@@ -317,30 +350,34 @@ class ActionDock extends StatelessWidget {
       return 'Tap ants to add or remove them. Drag to include a group.';
     }
     if (selection.ants.isEmpty) {
-      return 'Tap an ant or drag a box around a group.';
+      return 'Tap an ant or use group + to select a team.';
     }
     if (game.tick < game.messageUntil) return game.message;
+    if (game.invasion case final wave?) {
+      return '${game.rivals[wave.source].name} invasion! ${wave.squad.length} raiders • Tap Defend or use acid inside.';
+    }
+    for (final ant in selection.ants) {
+      if (ant.job case Job(duty: Duty.raid, room: final index)) {
+        final rival = game.rivals[index];
+        return 'Raiding ${rival.name}  •  ${rival.hp}/${rival.strength} HP  •  Aim acid at the red flag!';
+      }
+    }
+    if (selection.ants.any((ant) => ant.exploring)) {
+      return 'Drag to look around. Tap the ground or use the joystick to walk.';
+    }
     if (game.slots == 0) {
       return game.digging.first > 0
           ? 'Digging your first chamber…'
-          : 'Dig a chamber under the queen.';
-    }
-    if (game.complete) {
-      return 'Colony complete! Keep exploring and defending your nest.';
-    }
-    if (!game.fed) {
-      return game.food == 0
-          ? 'Bring berries to the queen.'
-          : 'Bring water to the queen.';
+          : 'Drag to look around. Use the joystick to walk or the shovel to dig.';
     }
     if (game.attacking) {
       return '${game.bug!.name}  •  ${game.inReach} of ${game.bug!.kind.minimum} ants in reach';
     }
-    if (game.laid == 0) {
-      return 'Your nest is ready. Select the queen and lay an egg!';
+    if (selection.ants.first.roaming) {
+      return 'Steer to walk. Space digs through dirt or builds a wall in an opening.';
     }
-    if (!game.hasRoom) {
-      return 'Dig another chamber or wait for an egg to hatch.';
+    if (game.laid == 0 && selection.ants.any(game.canLayWith)) {
+      return 'Your nest is ready. Select the queen and lay an egg!';
     }
     if (selection.ants.length == 1) {
       final ant = selection.ants.first;
@@ -348,15 +385,20 @@ class ActionDock extends StatelessWidget {
       if (job != null) {
         final action = switch (job.duty) {
           Duty.move => 'Moving',
+          Duty.roam => 'Walking in the nest',
+          Duty.explore => 'Exploring',
           Duty.food => 'Fetching food',
           Duty.water => 'Fetching water',
           Duty.dig => 'Digging',
           Duty.carry => 'Moving an egg',
           Duty.attack => 'Hunting',
+          Duty.strike => 'Attacking',
+          Duty.defend => 'Defending the nest',
+          Duty.raid => 'Raiding ${game.rivals[job.room].name}',
         };
         return '${ant.caste.name} #${ant.id}  •  $action${job.manual ? "" : "  •  Auto"}';
       }
     }
-    return '${selection.ants.length} selected   •   ${game.ants.length - 1} of ${Colony.goal} ants hatched';
+    return '${selection.ants.length} selected   •   ${game.hatched} hatched   •   ${game.rivals.where((r) => r.captured).length}/${game.rivals.length} nests won';
   }
 }

@@ -4,15 +4,17 @@ part of 'colony.dart';
 /// Incoming deliveries and reserved egg slots prevent duplicate errands.
 extension Instincts on Colony {
   void _choose(Ant ant) {
-    if (ant == queen) {
+    if (ant.caste == Caste.queen) {
       if (ant.room == -1 && capacity.first > 0) {
         ant.go(0);
+      } else if (ant.room == -1) {
+        ant.walk(surface, 5);
       } else {
         ant.step(
-          ant.room == -1 ? surface : center(ant.room) + const Spot(-27, 10),
+          center(ant.room) +
+              Spot(-27 * cos(ant.id * 2.4), 0, 34 * sin(ant.id * 2.4)),
           2,
         );
-        ant.right = true;
       }
       return;
     }
@@ -33,9 +35,14 @@ extension Instincts on Colony {
         return;
       }
     }
+    if (ant.room == -1) return;
     ant.step(
       center(ant.room) +
-          Spot(48 * sin(tick / 48 + ant.id * 3), 15.0 - ant.id % 3 * 10),
+          Spot(
+            48 * sin(tick / 48 + ant.id * 3),
+            0,
+            38 * cos(tick / 55 + ant.id * 2),
+          ),
       1.3,
     );
   }
@@ -56,12 +63,7 @@ extension Instincts on Colony {
       gather(ant, meals <= drinks ? Duty.food : Duty.water, manual: false);
       return true;
     }
-    // Don't reserve the last slot just as the queen becomes ready.
-    final layingSoon =
-        slots - eggs.length <= 1 && (ready - tick).abs() <= 3 * Colony.hz;
-    if (!layingSoon &&
-        ant.caste == Caste.worker &&
-        eggs.any((e) => !e.moved && e.room == 0)) {
+    if (ant.caste == Caste.worker && eggs.any((e) => !e.moved && e.room == 0)) {
       for (final i in capacity.asMap().keys.skip(1).toList().reversed) {
         if (carry(ant, i, manual: false)) return true;
       }

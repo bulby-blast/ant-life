@@ -1,6 +1,6 @@
 # Playing the single-player draft
 
-Hatch 25 ants to win. Afterwards you can keep digging, hunting and exploring.
+Celebrate your first 25 hatchlings and keep growing.
 
 ## Choose your colony
 
@@ -19,19 +19,23 @@ Tap or click an ant. Gold rings show which ants will get your next order. Tap ag
 | To do this | Use these controls |
 | --- | --- |
 | Add or remove a single ant | Hold Ctrl and click, or turn on the group + icon and tap individual ants |
-| Select a group | Drag a rectangle with your mouse or finger. Shift-drag works even when aiming. |
+| Select a group | Turn on group + and drag a box, or hold Shift and drag. |
 | Select everyone | Tap the dotted square |
-| Return to the queen | Tap the crown |
-| Leave ants to finish their orders | Tap empty ground outside group + mode |
+| Switch queens | Tap the crown repeatedly |
+| Leave ants to finish their orders | Press Shift or tap the deselect button beside the dotted square. |
 | End their orders early | Tap the circular arrows |
 
 Hover over a picture or hold it on a tablet for a hint. Selecting an ant lets you give orders. Ants keep working until you give them a new job. When a job ends, each ant makes its own choices again.
 
 ## Give orders
 
+- **Joystick** steers your ants in any direction. On a computer hold WASD or the arrow keys. Tap or click the ground to walk there. The camera follows your lead ant. In the nest, steer through openings and release to stop. Choose **Surface** to go outside.
+- **Camera** turns when you drag the scene. Pinch or scroll to zoom. Use **Nest** and **Surface** to change views after digging. Tap the house or press Home to send selected ants back to the first chamber. Before digging, they return to the starting point. If a wall blocks the way, open it to let them through.
 - **Pin** sends the team to a spot on the surface or in an open chamber. They wait there for two game seconds.
-- **Shovel** starts the first chamber. After that, choose a + to dig a new chamber or widen an existing one. Extra diggers help it finish sooner. There are eight sites. Each chamber holds one egg, or two after widening. A red ! warns that another dig causes a partial cave-in. Occupied chambers are protected.
-- **Egg** tells the queen to lay one egg. She starts with three food and three water. Each egg costs one of each. Wait ten game seconds between eggs. Eggs hatch after twenty seconds. Every fifth egg is a gold army egg.
+- **Shovel** starts the first chamber. After that, choose a + to dig a new chamber or widen an existing one. Extra diggers help it finish sooner. Each widening adds an egg space, even in a busy room.
+- **Tunnel** or **Space** digs down under your lead ant. Steer or turn the camera to aim the gold arrow at dirt. Press again to extend the nest. Tap an open room to move there and start another branch. You can keep going beyond the eight starter sites.
+- **Wall** or **Space** closes an open passage in the direction of the gold arrow. Your ants wait at a blocked passage. Face it and use **Dig wall** or **Space** to open it from either side.
+- **Egg** tells the queen to lay one egg per tap. She uses one food and one water when she has both, and keeps laying when supplies run out. Extra eggs stack in the first chamber. Each egg takes 60 game seconds to hatch. The egg button counts down 25 game seconds until the queen can lay another. Each queen recharges separately. With several queens selected, the button uses a queen who is ready. A stack shows the egg count and the time until the next hatch. Every fifth egg is a gold army egg. A new queen hatches every 5 to 10 eggs. All queens can lay eggs, including queens that join you when you win a nest.
 - **Berries and water drop** send your team to gather supplies. Each trip delivers two units to the queen. These sources refill forever.
 - **Egg in a cradle** tells workers to move eggs to another chamber. Tap a down arrow to pick a destination. The hatch timer keeps running.
 
@@ -46,12 +50,45 @@ The first visitor arrives after 14 game seconds. Others arrive about every 32 to
 | Wild ant | 1 | 1 | No |
 | Beetle | 1 | 2 | No |
 | Raider ant | 3 | 4 | Yes |
+| Ladybird | 1 | 3 | No |
+| Caterpillar | 2 | 5 | No |
+| Jumping spider | 4 | 6 | Yes |
 | Cockroach | 10 | 10 | Yes |
 
-Use the sword or Space to send your team. Army ants deal three damage per hit. Others deal one. Red warnings signal biting insects that can stun a nearby ant for one second. Choose the flask to fire a toxic shot by tapping or dragging and releasing. It recharges in four seconds. Large prey still need their full hunting team.
+Choose the sword or press E, then tap a target. You can drag to turn the camera while choosing. Tap the sword again to cancel.
+
+- **Bug** sends your team chasing the visitor.
+- **Red ant** sends them after that ant. A bite stuns a surface guard for three game seconds or drives an underground raider away.
+- **Red flag** orders a raid on that hill.
+- **Purple pod** sends the team to bite it open for two food.
+- **Ground** tells the team to run over and bite at that spot. Your own ants and scenery stay safe.
+
+The team sizes above apply to close combat. Army ants deal three damage per hit. Others deal one. Red warnings signal biting insects that can stun a nearby ant for one second.
+
+Choose **Acid** or press F. Tap a target or drag and release to fire. Each selected ant that can shoot sends a green drop. A splash deals three damage per drop, even against large visitors at a distance. Hit a purple seed pod to burst it and collect two food. Acid recharges in one game second. Choose **Acid** again to stop aiming.
+
+## Spy on rival queens
+
+Open **Map** and choose **Colonies** to see all 18 colonies. Each starts with a hall and a nursery. Choose **Watch** to see a queen lay up to four eggs at a time. Each batch hatches after one game minute. She can start a new batch every 25 game seconds until she has 16 young ants and eggs combined at home. When some leave on a raid she can lay more eggs. Time keeps running while you watch.
+
+## Stop an underground raid
+
+Once a rival has four hatchlings and you have ants underground, watch for a red ring in your nest. In a new game this takes just over a minute. One rival at a time digs a tunnel towards the room closest to its hill. You have at least five seconds before the attackers arrive. A bigger colony sends more ants.
+
+Select a team and tap **Defend** to send it to that room. An army ant or two ants together can beat a raider straight away. A lone worker or queen gets dizzy for a second before fighting back. Try spraying the red ants with **Acid**. Walls block both teams. The next colony waits at least 28 game seconds after a raid ends.
+
+## Join the nests
+
+Watch the red ring around each rival hill. Any of your ants walking inside it can trigger an attack, even just passing by. Guards chase on the surface and bite at close range. A bite makes an ant dizzy for one game second. Run outside the ring to escape or hit a guard with acid to stun it for two game seconds.
+
+Each rival digs one new room every 15 game seconds. Its first five new rooms each make the red ring wider. You can watch the red tunnels grow underground. They belong to the rival until you win.
+
+Choose your team, open **Map**, choose **Colonies** and tap **Raid** beside a rival. You can also tap a red flag on the ground. Clover has the fewest guards. Guards can make your raiders dizzy. Fire acid at a red flag to help your team.
+
+At zero health the flag turns green. The rival queen joins your queens. The digger, guards, young ants and any remaining raiders become your workers. Eggs in the captured nursery hatch into more workers. You keep every finished room. Green arrows point to up to two colonies at once, with unfinished links first. Tap it to finish digging the connecting tunnel and select the new queen, or let the workers finish after 12 game seconds. Once connected, the same button takes you to their queen. Tap **Visit** on the map to select the new queen. You can lay eggs, dig and send ants through the shared tunnels. Recruits do not change the hatch counter.
 
 ## Map and saves
 
-**1×** cycles through normal, double and quadruple speed. Escape or the pause button opens the pause menu. **Map** or M pauses play and shows a scrollable view from above. The home icon recentres it. The playable area is one side view.
+**1×** cycles through normal, double and quadruple speed. Escape or the pause button opens the pause menu. **Map** or M pauses play and shows a scrollable view from above. The home icon recentres it. The map uses a high camera above the same 3D world you walk through.
 
 The game saves one local colony every four game seconds and on pause, exit from play and loss of focus. Use the same browser and address to continue. Earlier colour-based saves become green weaver colonies. Starting over replaces the save. Clearing site data removes it.

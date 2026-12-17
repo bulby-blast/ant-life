@@ -2,11 +2,11 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../art/insects.dart';
+import '../art/ant_model.dart';
+import '../art/camera.dart';
 import '../game/colony.dart';
 import '../game/nest.dart';
 
-/// Use the same positions for small touch targets and large mouse drags.
 class Selection {
   Selection(this.game) : ants = {game.queen};
   final Colony game;
@@ -21,30 +21,20 @@ class Selection {
       ..addAll(next);
   }
 
-  Offset body(Ant ant, Size size) {
-    final scale = min(size.width / 1200, size.height / 700).clamp(.52, 2.5);
-    return Offset(
-      ant.at.x * size.width / 1200,
-      ant.at.y * size.height / 700 - 25 * scale * antScale(ant, game.species),
-    );
-  }
+  Offset body(Ant ant, Camera camera) =>
+      camera.screen(ant.at.above(25 * modelScale(ant, game.species)));
 
-  void selectAt(Offset tap, Size size, {required bool toggle}) {
-    double distance(Ant a) => (tap - body(a, size)).distance;
-    final scale = min(size.width / 1200, size.height / 700).clamp(.52, 2.5);
-    final hits =
-        game.ants
-            .where(
-              (a) =>
-                  distance(a) < max(25, scale * antScale(a, game.species) * 54),
-            )
-            .toList()
-          ..sort((a, b) => distance(a).compareTo(distance(b)));
-    if (hits.isEmpty) {
-      if (!toggle) ants.clear();
-      return;
-    }
-    // Repeated taps can reach an ant hidden behind a nestmate.
+  Iterable<Ant> _visible(Camera camera) => game.ants.where(
+    (a) => (a.room >= 0) == camera.underground && camera.visible(a.at, 80),
+  );
+
+  bool selectAt(Offset tap, Camera camera, {required bool toggle}) {
+    double distance(Ant a) => (tap - body(a, camera)).distance;
+    final hits = _visible(camera).where((a) {
+      final scale = camera.focal / max(1.0, camera.project(a.at).z);
+      return distance(a) < max(24, scale * modelScale(a, game.species) * 48);
+    }).toList()..sort((a, b) => distance(a).compareTo(distance(b)));
+    if (hits.isEmpty) return false;
     final first = hits.first;
     final cluster = hits
         .where((a) => distance(a) - distance(first) < 12)
@@ -56,12 +46,15 @@ class Selection {
       final index = ants.length == 1 ? cluster.indexOf(ants.first) : -1;
       replace([cluster[(index + 1) % cluster.length]]);
     }
+    return true;
   }
 
-  void finish(Size size, {required bool additive}) {
+  void finish(Camera camera, {required bool additive}) {
     if (box case final bounds?) {
       if (!additive) ants.clear();
-      ants.addAll(game.ants.where((a) => bounds.contains(body(a, size))));
+      ants.addAll(
+        _visible(camera).where((a) => bounds.contains(body(a, camera))),
+      );
     }
     cancel();
   }
