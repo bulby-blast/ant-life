@@ -1,0 +1,23 @@
+# Dart and Flutter generated files
+.dart_tool/
+.pub/
+.pub-cache/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+coverage/
+
+# Android local settings and signing files
+android/.gradle/
+android/local.properties
+android/key.properties
+*.jks
+*.keystore
+
+# Local editor settings and secrets
+.idea/
+*.iml
+.vscode/settings.json
+.env
+.env.*
+!.env.example
