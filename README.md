@@ -12,7 +12,22 @@ Choose **Play**, pick a queen and select **Start colony**. Tap or click the **sh
 
 ## Run in a browser
 
-Install the [stable Flutter SDK](https://docs.flutter.dev/install) with Dart 3.14.3 or later. From the repository root, run the following commands.
+Install the [stable Flutter SDK](https://docs.flutter.dev/install) with Dart 3.14.3 or later.
+
+### VS Code
+
+Open the Ant Life folder and install the recommended Flutter extension. If VS Code asks which configuration to use, choose **Build and Run App**.
+
+- **F5** builds the game and starts it with the debugger.
+- **Ctrl+F5** runs the game without debugging.
+- **Shift+F5** stops a running game.
+- **Ctrl+Shift+B** builds a release in `build/web` without starting the game.
+
+Flutter opens Chrome or the browser set by `CHROME_EXECUTABLE`, such as Brave. VS Code uses port 8732 and a separate browser profile. Saves from the terminal version on port 8731 stay separate.
+
+### Terminal
+
+From the repository root, run the following commands.
 
 ```sh
 flutter pub get

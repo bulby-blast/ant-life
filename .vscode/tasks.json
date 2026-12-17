@@ -1,0 +1,16 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Ant Life for Web",
+      "type": "flutter",
+      "command": "build",
+      "args": ["web", "--no-web-resources-cdn"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}
