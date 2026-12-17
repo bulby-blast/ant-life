@@ -1,0 +1,238 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../art/pollen.dart';
+import '../game/colony.dart';
+import '../services/device.dart';
+import 'choose_queen.dart';
+import 'controls.dart';
+import 'play.dart';
+
+class Menu extends StatefulWidget {
+  const Menu({required this.device, super.key});
+  final Device device;
+  @override
+  State<Menu> createState() => _MenuState();
+}
+
+class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
+  late final motion = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 14),
+  )..repeat();
+  late final Timer timer;
+  bool splash = true;
+  Device get device => widget.device;
+
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer(const Duration(seconds: 3), skip);
+  }
+
+  void skip() {
+    timer.cancel();
+    setState(() => splash = false);
+    unawaited(precacheImage(const AssetImage('assets/ground.png'), context));
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    motion.dispose();
+    device.dispose();
+    super.dispose();
+  }
+
+  Future<void> start([Colony? resume]) async {
+    unawaited(device.play());
+    final colony =
+        resume ??
+        await showDialog<Colony>(
+          context: context,
+          builder: (_) => ChooseQueen(replace: device.saved != null),
+        );
+    if (colony == null || !mounted) return;
+    unawaited(device.save(colony));
+    unawaited(device.play('hatch'));
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => Play(colony: colony, device: device),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final portrait = size.width < size.height * .95;
+    final width = min(
+      size.width * (portrait ? .86 : .42),
+      size.height * (portrait ? .65 : .86),
+    );
+    final h = (width * .124).clamp(46.0, 72.0);
+    final space = (width * .038).clamp(12.0, 24.0);
+    final saved = device.saved;
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            'assets/forest.png',
+            fit: BoxFit.cover,
+            alignment: portrait ? const Alignment(.65, -.7) : Alignment.center,
+          ),
+          if (portrait)
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Color(0xee04291f)],
+                  stops: [.25, .8],
+                ),
+              ),
+            ),
+          if (device.particles)
+            IgnorePointer(child: CustomPaint(painter: Pollen(motion))),
+          SafeArea(
+            child: Stack(
+              children: [
+                Align(
+                  alignment: portrait
+                      ? const Alignment(0, .86)
+                      : const Alignment(-.78, -.08),
+                  child: SizedBox(
+                    width: width,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0, end: 1),
+                            curve: Curves.easeOutBack,
+                            duration: const Duration(milliseconds: 950),
+                            child: Image.asset(
+                              'assets/title.png',
+                              width: width,
+                              height: width * .50,
+                            ),
+                            builder: (_, value, child) =>
+                                Transform.scale(scale: value, child: child),
+                          ),
+                          SizedBox(height: space * .7),
+                          if (splash) ...[
+                            SizedBox(height: h * .55),
+                            GameButton(
+                              'Continue',
+                              skip,
+                              icon: Icons.fast_forward_rounded,
+                              width: width * .61,
+                              height: h * .9,
+                              primary: true,
+                            ),
+                            SizedBox(height: h * .55),
+                          ] else ...[
+                            GameButton(
+                              saved == null ? 'Play' : 'Continue',
+                              () => start(saved),
+                              icon: Icons.play_arrow_rounded,
+                              primary: true,
+                              width: width * .63,
+                              height: h,
+                            ),
+                            SizedBox(height: space),
+                            if (saved != null) ...[
+                              GameButton(
+                                'New colony',
+                                start,
+                                icon: Icons.add_rounded,
+                                width: width * .63,
+                                height: h * .84,
+                              ),
+                              SizedBox(height: space),
+                            ],
+                            GameButton(
+                              'How to play',
+                              () => guide(context),
+                              icon: Icons.menu_book_rounded,
+                              width: width * .63,
+                              height: h * .84,
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (!splash)
+                  Positioned(
+                    top: 20,
+                    right: 22,
+                    child: Row(
+                      children: [
+                        ToolButton(
+                          device.sound
+                              ? Icons.volume_up_rounded
+                              : Icons.volume_off_rounded,
+                          device.sound ? 'Mute' : 'Sound on',
+                          () {
+                            setState(() => device.sound = !device.sound);
+                            unawaited(device.settings());
+                            unawaited(device.play());
+                          },
+                        ),
+                        const SizedBox(width: 12),
+                        ToolButton(
+                          Icons.settings_rounded,
+                          'Settings',
+                          () async {
+                            await showDialog<void>(
+                              context: context,
+                              builder: (_) => StatefulBuilder(
+                                builder: (context, update) =>
+                                    GamePanel('Settings', [
+                                      for (final sound in [true, false])
+                                        SwitchListTile(
+                                          title: Text(
+                                            sound
+                                                ? 'Sound effects'
+                                                : 'Floating pollen',
+                                            style: label(18),
+                                          ),
+                                          value: sound
+                                              ? device.sound
+                                              : device.particles,
+                                          onChanged: (value) {
+                                            update(() {
+                                              if (sound) {
+                                                device.sound = value;
+                                              } else {
+                                                device.particles = value;
+                                              }
+                                            });
+                                            unawaited(device.settings());
+                                            unawaited(device.play());
+                                          },
+                                        ),
+                                    ]),
+                              ),
+                            );
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

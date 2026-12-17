@@ -1,31 +1,50 @@
 # Ant Life
 
-Ant Life is a planned multiplayer ant simulation for web browsers and Android tablets. The goal is for players on different devices to see and interact with the same ant world.
+Build an ant colony in a tiny forest. This first playable draft is a single-player Flutter game for web browsers and Android tablets.
 
-The project is in the setup stage. There is no playable build yet.
+Choose **Play**, pick a queen and select **Start colony**. Tap or click the **shovel** and wait for the first chamber. Choose the **egg**. While the egg grows, dig a second chamber. Try the **1×** button to speed up time.
 
-## First experiment
+- [How to play and what works](docs/implemented.md)
+- [Original game concept](docs/game-concept.md)
+- [Ideas for future versions](docs/ideas.md)
+- [Code layout and coding style](docs/development.md)
+- [Artwork and audio](docs/assets.md)
 
-Start with one ant and a piece of food. Tap or click the ground to place the food. Watch the ant walk towards it, then move the food and see whether the ant changes direction.
+## Run in a browser
 
-Once that works on one device, try it in two browsers. Can a player in one window move the food and see the same ant turn in both windows?
-
-## How it will work
-
-- **Dart** will handle the rules for ants, food and the world.
-- **Flutter** will draw the world and handle touch, mouse and keyboard input. The web and Android versions will share the same Dart code.
-- **Multiplayer** will need a way to keep the world in sync. The networking design is still open.
-
-## Set up a development computer
-
-1. [Install the stable Flutter SDK](https://docs.flutter.dev/install). It includes Dart.
-2. In VS Code, install the [Flutter](https://marketplace.visualstudio.com/items?itemName=Dart-Code.flutter) and [Dart](https://marketplace.visualstudio.com/items?itemName=Dart-Code.dart-code) extensions.
-3. Open a terminal and check the installation.
+Install the [stable Flutter SDK](https://docs.flutter.dev/install) with Dart 3.14.3 or later. From the repository root, run the following commands.
 
 ```sh
-flutter --version
-dart --version
-flutter doctor
+flutter pub get
+flutter run -d web-server --web-hostname 127.0.0.1 --web-port 8731
 ```
 
-For browser development, follow the [Flutter web setup guide](https://docs.flutter.dev/platform-integration/web/setup). To build an installable Android app, follow the [Android setup guide](https://docs.flutter.dev/platform-integration/android/setup).
+Open [Ant Life](http://127.0.0.1:8731/) in Brave. Keep the terminal open while you play. Press Ctrl+C to stop the server. Use the same browser, address and port to keep using the same local save.
+
+For a release build with the Flutter web renderer bundled locally, stop the development server and run these commands.
+
+```sh
+flutter build web --no-web-resources-cdn
+python3 -m http.server 8731 --bind 127.0.0.1 --directory build/web
+```
+
+## Run on Android
+
+Follow the [Flutter Android setup guide](https://docs.flutter.dev/platform-integration/android/setup). Connect an Android tablet with USB debugging enabled or launch an emulator.
+
+```sh
+flutter doctor
+flutter devices
+flutter run
+```
+
+Choose the tablet if Flutter offers a list. The Android project uses development signing. It has not been tested on a physical tablet.
+
+## Check changes
+
+```sh
+dart format lib test tool
+flutter analyze
+flutter test
+flutter build web
+```
