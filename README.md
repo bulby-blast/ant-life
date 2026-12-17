@@ -1,5 +1,7 @@
 # Ant Life
 
+**[Play Ant Life in your browser](https://bulby-blast.github.io/ant-life/)**
+
 Build an ant colony in a 3D forest. This first playable draft is a single-player Flutter game for web browsers and Android tablets.
 
 Choose **Play**, pick a queen and select **Start colony**. Tap or click the **shovel** and wait for the first chamber. Tap the **egg** to lay an egg. The button counts down 25 game seconds until that queen can lay again. Each egg takes one game minute to hatch. Watch for the gold army egg! Try the **1×** button to speed up time.
@@ -25,6 +27,10 @@ Select a team and choose **Raid** on the map to win another nest. Tap its green 
 Open the game link in a browser and choose **Install app** in the top right of the main menu. Accept the browser’s install prompt if offered. If the game shows instructions instead, check the browser menu or Share for **Install app** or **Add to Home Screen**. You can also bookmark the game and play in a tab.
 
 Each browser and game address has its own save. Opening the hosted game for the first time starts with an empty save and leaves your local colony alone. Use the same browser and address to return to that colony.
+
+## Publish to GitHub Pages
+
+Every push to the main branch runs the [Pages workflow](https://github.com/bulby-blast/ant-life/actions/workflows/pages.yml). It checks the code, runs the tests, builds the Flutter web game and publishes the contents of the web build. You can also choose **Run workflow** on the main branch to publish again.
 
 ## Run in a browser
 
