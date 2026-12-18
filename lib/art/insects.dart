@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../game/nest.dart';
+import '../game/pose.dart';
 
 import 'ant_model.dart';
 import 'camera.dart';
@@ -209,23 +210,54 @@ void drawInsect(
 }
 
 class QueenPortrait extends CustomPainter {
-  const QueenPortrait(this.type);
+  const QueenPortrait(this.type, {this.closeUp = false});
   final Species type;
+  final bool closeUp;
   @override
   void paint(Canvas canvas, Size size) {
-    final mesh = Mesh(Camera(size, surface.above(34), 0, .3, 174));
+    final scale = closeUp ? 1.0 : .78 + (type.scale - 1) * .55;
+    final mesh = Mesh(
+      Camera(
+        size,
+        surface.above(6 * scale),
+        0,
+        .93,
+        350,
+        focalScale: min(
+          type == Species.weaver ? 2.26 : 2.5,
+          size.width / size.height * 1.75,
+        ),
+      ),
+    );
+    final center = mesh.camera.screen(surface);
+    final radius = mesh.camera.focal * scale * .22;
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(.19);
+    canvas.scale(1, .36);
+    canvas.drawCircle(
+      Offset.zero,
+      radius,
+      Paint()
+        ..shader = const RadialGradient(
+          colors: [Color(0x7707120a), Color(0x0007120a)],
+        ).createShader(Rect.fromCircle(center: Offset.zero, radius: radius)),
+    );
+    canvas.restore();
     insect(
       mesh,
-      bodyFrame(surface, -.45, false),
+      bodyFrame(surface, -.25, false),
       type,
-      type.scale,
-      0,
+      scale,
+      14 * scale,
       caste: Caste.queen,
       walking: false,
+      portrait: true,
     );
     mesh.flush(canvas);
   }
 
   @override
-  bool shouldRepaint(QueenPortrait oldDelegate) => type != oldDelegate.type;
+  bool shouldRepaint(QueenPortrait oldDelegate) =>
+      type != oldDelegate.type || closeUp != oldDelegate.closeUp;
 }

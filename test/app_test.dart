@@ -37,12 +37,14 @@ void main() {
         } else {
           await step(3001);
         }
-        await tap('Play');
+        await tap('Play 3D');
         await tap('Bull ant');
         await tap('Start colony');
         await step();
         await tap('Dig');
         await step(2500);
+        expect(find.textContaining('grains tossed'), findsOneWidget);
+        await step(3200);
         await tap('Lay egg');
         expect(find.text('25s'), findsOneWidget);
         await tap('Lay egg');
@@ -54,6 +56,9 @@ void main() {
         final tick = game.tick;
         await step(3000);
         expect(game.tick, tick);
+        await tap('Auto eggs on');
+        expect(find.text('Auto eggs off'), findsOneWidget);
+        expect(game.autoLay, isFalse);
         await tap('Resume');
         await tester.tap(find.byTooltip('World map'), kind: kind);
         await step();
@@ -76,7 +81,7 @@ void main() {
         await tester.tap(find.byTooltip('Pause'), kind: kind);
         await step();
         await tap('Main menu');
-        await tap('Continue');
+        await tap('Continue 3D');
         expect(device.saved, same(game));
         expect(tester.takeException(), isNull);
       },

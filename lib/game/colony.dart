@@ -1,7 +1,10 @@
 import 'dart:math';
 
 import 'encounter.dart';
+import 'health.dart';
 import 'nest.dart';
+import 'pose.dart';
+import 'visit.dart';
 
 part 'behaviour.dart';
 part 'battle.dart';
@@ -16,12 +19,17 @@ enum Cue { dig, hatch, lay, hit, win }
 class Colony {
   Colony(this.name, this.species, this.seed);
   static const hz = 30;
+  static const biteDamage = 4;
+  static const restDelay = 10 * hz;
   static const hatchSeconds = 60;
   static const rechargeSeconds = 25;
+  static const idleEggSeconds = 5;
   static const rechargeDelay = rechargeSeconds * hz;
   static const hatchDelay = hatchSeconds * hz;
   static const goal = 25;
-  static const digTicks = 2 * hz;
+  static const chamberGrains = 8;
+  static const wallGrains = 3;
+  final soil = <SoilGrain>[];
   final String name;
   final Species species;
   final int seed;
@@ -75,6 +83,7 @@ class Colony {
   int tick = 0;
   int _remainder = 0;
   int laid = 0;
+  bool autoLay = true;
   int food = 3;
   int water = 3;
   Spot get berries => ground(140.0 + seed % 110);
@@ -83,6 +92,7 @@ class Colony {
   int venomReady = 0;
   int victories = 0;
   Invasion? invasion;
+  NestVisit? visit;
   int nextInvasion = 30 * hz;
   int nextAttacker = 0;
   int nextRecruit = -10000;
@@ -147,16 +157,32 @@ class Colony {
 
   void _step(Set<Ant> walkers, Spot? direction) {
     tick++;
+    visit?.step(direction);
+    soil.removeWhere((g) => tick - g.thrown >= 10 * hz);
+    for (final ant in ants) {
+      if (!ant.defeated || tick < ant.stunnedUntil) continue;
+      ant.hp = ant.maximum;
+      ant.room = capacity.first > 0 ? 0 : -1;
+      ant.at = center(ant.room);
+    }
     _hatch();
     _battle();
     _raids();
     _undergroundBattle();
     _finishLinks();
     for (final ant in ants) {
-      if (stunned(ant)) continue;
-      if (direction != null && walkers.contains(ant) && ant.room >= 0) {
+      if (ant.caste == Caste.queen) {
+        _idleQueen(ant, steering: direction != null && walkers.contains(ant));
+      }
+      if (stunned(ant) || tick - ant.sprayTick <= Spray.release) continue;
+      // Plant the feet until the jaws close, then resume the same order.
+      if (ant.room < 0 && tick - ant.biteTick < biteContact) continue;
+      if (direction != null &&
+          walkers.contains(ant) &&
+          ant.room >= 0 &&
+          (ant.job?.digging != true || ant.job!.waitingForGrain)) {
         _walkNest(ant, direction);
-      } else if (ant.path.isNotEmpty) {
+      } else if (ant.path.isNotEmpty && ant.job?.duty != Duty.digWall) {
         final destination = ant.path.first;
         if (destination != ant.room &&
             walls.contains(max(ant.room, destination))) {
@@ -176,8 +202,28 @@ class Colony {
     }
   }
 
-  bool lay([Ant? mother]) {
-    mother ??= queen;
+  void _idleQueen(Ant mother, {required bool steering}) {
+    // Steering leaves a roam job behind so the queen stays where we stopped.
+    // Only a stop in a chamber counts, never a pause halfway down a tunnel.
+    if (!autoLay ||
+        steering ||
+        mother.room < 0 ||
+        capacity[mother.room] == 0 ||
+        mother.path.isNotEmpty ||
+        (mother.job != null && (!mother.roaming || passage(mother) != null)) ||
+        stunned(mother) ||
+        tick - mother.sprayTick < Spray.duration) {
+      mother.idleEggTicks = 0;
+      return;
+    }
+    if (++mother.idleEggTicks >= idleEggSeconds * hz) {
+      _lay(mother, automatic: true);
+    }
+  }
+
+  bool lay([Ant? mother]) => _lay(mother ?? queen, automatic: false);
+
+  bool _lay(Ant mother, {required bool automatic}) {
     if (!canLayWith(mother)) return false;
     if (fed) {
       food--;
@@ -192,8 +238,14 @@ class Colony {
         : capacity.asMap().keys.firstWhere(available, orElse: () => 0);
     eggs.add(Egg(++laid, room, tick + hatchDelay));
     mother.eggReadyAt = tick + rechargeDelay;
-    mother.job = null;
-    mother.go(room);
+    mother.idleEggTicks = 0;
+    if (!automatic) {
+      mother.job = null;
+      mother.go(room);
+    } else if (tick < messageUntil) {
+      // Don't cover an invasion warning or a hatch announcement.
+      return true;
+    }
     cue = Cue.lay;
     say(
       laid % 5 == 0

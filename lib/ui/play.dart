@@ -7,13 +7,18 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../art/camera.dart';
+import '../art/inside_nest.dart';
 import '../art/nest_scene.dart';
 import '../game/colony.dart';
 import '../game/nest.dart';
+import '../game/pose.dart';
+import '../game/visit.dart';
 import '../services/device.dart';
+import '../services/friends.dart';
 import 'controls.dart';
 import 'hud.dart';
 import 'pause_panel.dart';
+import 'player_map.dart';
 import 'selection.dart';
 import 'world_map.dart';
 
@@ -29,6 +34,7 @@ class Play extends StatefulWidget {
 class _PlayState extends State<Play>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   Colony get game => widget.colony;
+  late final friends = Friends(game, onDelivery: _save);
   late final selection = Selection(game);
   Order order = Order.select;
   Spot? aim;
@@ -38,11 +44,12 @@ class _PlayState extends State<Play>
   bool paused = false;
   bool inactive = false;
   int lastSave = 0;
-  late bool underground = game.queen.room >= 0;
+  late bool underground = game.queen.underground;
   late Ant follow = game.queen;
   double yaw = 0;
   double nestYaw = 0;
   double digBearing = 0;
+  double digViewTurn = 0;
   Spot get digDirection =>
       Spot(sin(nestYaw + digBearing), 0, cos(nestYaw + digBearing));
   double pitch = .38;
@@ -50,6 +57,7 @@ class _PlayState extends State<Play>
   double startZoom = 1;
   Offset stick = Offset.zero;
   bool steering = false;
+  bool blastKeyHeld = false;
   Rival? watching;
   bool defending = false;
   Offset? lastDrag;
@@ -78,6 +86,18 @@ class _PlayState extends State<Play>
           nestYaw,
           (pitch + .6).clamp(.4, 1.46),
           700 * zoom,
+          underground: true,
+        );
+      }
+      if (follow.scooping &&
+          order == Order.select &&
+          selection.ants.contains(follow)) {
+        return Camera(
+          size,
+          follow.at.above(25),
+          nestYaw + digViewTurn,
+          (pitch + .15).clamp(.28, 1.46),
+          318 * modelScale(follow, game.species).clamp(.78, 1.25) * zoom,
           underground: true,
         );
       }
@@ -125,6 +145,7 @@ class _PlayState extends State<Play>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     inactive = state != AppLifecycleState.resumed;
+    blastKeyHeld = false;
     if (inactive) _save();
     previous = Duration.zero;
   }
@@ -136,6 +157,8 @@ class _PlayState extends State<Play>
 
   @override
   void dispose() {
+    friends.dispose();
+    game.visit = null;
     _save();
     WidgetsBinding.instance.removeObserver(this);
     ticker.dispose();
@@ -149,8 +172,31 @@ class _PlayState extends State<Play>
     if (skip) return;
     final tick = game.tick;
     final reachedGoal = game.complete;
-    final direction = _steer();
-    game.advance(delta * speed, walkers: selection.ants, direction: direction);
+    final visit = game.visit;
+    final resting = follow.defeated;
+    final entering =
+        follow.job?.duty == Duty.enter || follow.job?.duty == Duty.raid;
+    if (visit == null) {
+      game.advance(delta * speed, walkers: selection.ants, direction: _steer());
+    } else {
+      final bearing = _bearing();
+      final angle = visit.yaw + (bearing ?? 0);
+      game.advance(
+        delta,
+        direction: bearing == null ? null : Spot(sin(angle), 0, cos(angle)),
+      );
+      if (visit.nest.captured) {
+        _leaveNest();
+        _visit(visit.nest);
+      }
+    }
+    if (visit == null &&
+        ((entering && follow.roaming && !underground) || resting) &&
+        !follow.defeated &&
+        watching == null &&
+        selection.ants.contains(follow)) {
+      _show(follow.underground);
+    }
     if ((defending ||
             (underground && (order == Order.aim || order == Order.attack))) &&
         game.invasion == null) {
@@ -184,6 +230,8 @@ class _PlayState extends State<Play>
 
   double? _bearing() {
     final keys = HardwareKeyboard.instance.logicalKeysPressed;
+    // Keep the blast from changing the aim or walking if Shift comes up first.
+    if (blastKeyHeld) keys.remove(LogicalKeyboardKey.arrowDown);
     double axis(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
         keys.contains(a) || keys.contains(b) ? 1 : 0;
     final dx =
@@ -221,7 +269,9 @@ class _PlayState extends State<Play>
       follow = lead;
       if (order != Order.attack && order != Order.aim) order = Order.select;
       digBearing = bearing;
-      if (lead.room < 0 && lead.path.lastOrNull != 0) {
+      if (lead.room < 0 &&
+          lead.job?.digging != true &&
+          lead.path.lastOrNull != 0) {
         game.move([lead], game.center(0));
       }
       return digDirection;
@@ -245,6 +295,7 @@ class _PlayState extends State<Play>
   void _show(bool inside) {
     steering = false;
     digBearing = 0;
+    digViewTurn = 0;
     watching = null;
     defending = false;
     underground = inside;
@@ -291,6 +342,8 @@ class _PlayState extends State<Play>
         MaterialPageRoute(
           builder: (_) => WorldMap(
             game,
+            friends: friends,
+            onVisit: _enterNest,
             onScout: (nest) {
               _show(true);
               watching = nest;
@@ -317,12 +370,28 @@ class _PlayState extends State<Play>
     paused = false;
   }
 
+  void _enterNest(Rival nest) {
+    if (nest.captured) {
+      _visit(nest);
+      return;
+    }
+    stick = Offset.zero;
+    _show(follow.underground);
+    game.visit = NestVisit(nest);
+  }
+
+  void _leaveNest() {
+    stick = Offset.zero;
+    game.visit = null;
+    _show(follow.underground);
+  }
+
   void _visit(Rival nest) {
     if (nest.captured) {
       final recruit = game.recruitedQueen(nest);
       selection.replace([recruit]);
       follow = recruit;
-      _show(follow.room >= 0);
+      _show(follow.underground);
     } else {
       if (selection.ants.isEmpty) selection.replace([game.queen]);
       follow = selection.ants.first;
@@ -341,7 +410,7 @@ class _PlayState extends State<Play>
     defending = true;
   }
 
-  void _tunnel() {
+  void _tunnel({bool blast = false}) {
     if (selection.ants.isEmpty) return;
     if (watching != null) _show(true);
     follow = selection.ants.first;
@@ -350,7 +419,14 @@ class _PlayState extends State<Play>
       nestYaw = _bearing() == null ? pi / 2 - follow.heading : yaw;
     }
     digBearing = _bearing() ?? digBearing;
-    game.tunnel(follow, heading: pi / 2 - nestYaw - digBearing);
+    // From directly behind, the abdomen would hide the mandibles.
+    digViewTurn = cos(digBearing).abs() > .8 ? -1.15 : 0;
+    final heading = pi / 2 - nestYaw - digBearing;
+    if (blast) {
+      game.mobyBlast(follow, heading: heading);
+    } else {
+      game.digStep(follow, heading: heading);
+    }
     order = Order.select;
     aim = null;
   }
@@ -372,7 +448,7 @@ class _PlayState extends State<Play>
         final current = team.length == 1 ? queens.indexOf(team.first) : -1;
         follow = queens[(current + 1) % queens.length];
         selection.replace([follow]);
-        _show(follow.room >= 0);
+        _show(follow.underground);
       case ActionKey.add:
         selection.adding = !selection.adding;
       case ActionKey.all:
@@ -387,6 +463,7 @@ class _PlayState extends State<Play>
       case ActionKey.move:
         toggle(Order.move);
       case ActionKey.dig:
+        if (team.isNotEmpty) follow = team.first;
         _show(true);
         if (game.slots == 0) {
           for (final ant in team) {
@@ -457,6 +534,7 @@ class _PlayState extends State<Play>
     Ant? nearest;
     var best = double.infinity;
     for (final foe in foes) {
+      if (foe.defeated) continue;
       final p = foe.at.above(18);
       if (!_hit(tap, cam, p, cam.underground ? 42 : 33)) continue;
       final distance = (cam.screen(p) - tap).distance;
@@ -557,6 +635,7 @@ class _PlayState extends State<Play>
         return;
       }
       if (order == Order.dig || order == Order.carry) {
+        if (order == Order.dig) follow = team.first;
         for (final ant in team) {
           if (order == Order.dig) {
             game.dig(ant, i);
@@ -703,45 +782,149 @@ class _PlayState extends State<Play>
     );
   }
 
-  Widget _joystick() {
-    void steer(Offset p) {
-      final d = (p - const Offset(59, 59)) / 39;
-      setState(() => stick = d.distance > 1 ? d / d.distance : d);
-    }
+  Widget _joystick() =>
+      Joystick(stick, (value) => setState(() => stick = value));
 
-    return Semantics(
-      label: 'Walk',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onPanDown: (event) => steer(event.localPosition),
-        onPanStart: (event) => steer(event.localPosition),
-        onPanUpdate: (event) => steer(event.localPosition),
-        onPanCancel: () => setState(() => stick = Offset.zero),
-        onPanEnd: (_) => setState(() => stick = Offset.zero),
-        child: Container(
-          width: 118,
-          height: 118,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: const Color(0x800e3324),
-            border: Border.all(color: const Color(0xaafff5cb), width: 2),
-          ),
-          alignment: Alignment.center,
-          child: Transform.translate(
-            offset: stick * 36,
-            child: Container(
-              width: 54,
-              height: 54,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xe3fff1bf),
-                border: Border.all(color: Colors.white, width: 2),
-              ),
-              child: const Icon(
-                Icons.open_with_rounded,
-                color: spruce,
-                size: 32,
-              ),
+  Widget _inside(NestVisit visit) {
+    void leave() => setState(_leaveNest);
+    return Scaffold(
+      body: SafeArea(
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): leave,
+            const SingleActivator(LogicalKeyboardKey.home): leave,
+            const SingleActivator(LogicalKeyboardKey.keyQ): visit.goToQueen,
+          },
+          child: Focus(
+            autofocus: true,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final cam = scoutCamera(visit, box.biggest);
+                    return Listener(
+                      onPointerSignal: (event) {
+                        if (event is PointerScrollEvent) {
+                          visit.zoom =
+                              (visit.zoom * exp(-event.scrollDelta.dy * .001))
+                                  .clamp(.8, 1.65);
+                        }
+                      },
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapUp: (event) {
+                          final spot = pathAt(cam, event.localPosition);
+                          if (spot != null) visit.walkTo(spot);
+                        },
+                        onScaleStart: (event) => startZoom = visit.zoom,
+                        onScaleUpdate: (event) {
+                          if (event.pointerCount > 1) {
+                            visit.zoom = (startZoom * event.scale).clamp(
+                              .8,
+                              1.65,
+                            );
+                          } else {
+                            visit.yaw -= event.focalPointDelta.dx * .005;
+                            visit.tilt =
+                                (visit.tilt - event.focalPointDelta.dy * .004)
+                                    .clamp(-.85, .95);
+                          }
+                        },
+                        child: InsideNest(visit, game.tick, cam),
+                      ),
+                    );
+                  },
+                ),
+                Positioned(
+                  top: 14,
+                  left: 14,
+                  right: 14,
+                  child: Row(
+                    children: [
+                      GameButton(
+                        'Leave',
+                        leave,
+                        hint: 'Leave nest',
+                        icon: Icons.arrow_back_rounded,
+                        width: 118,
+                        height: 46,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Center(
+                          child: DecoratedBox(
+                            decoration: panel(),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 15,
+                                vertical: 9,
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${visit.nest.name}  •  ${visit.inNursery ? "Nursery" : "Entrance"}',
+                                  style: label(18, gold),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ToolButton(
+                        Icons.pause_rounded,
+                        'Pause',
+                        () => _pause(),
+                        size: 46,
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(left: 20, bottom: 24, child: _joystick()),
+                Positioned(
+                  top: 78,
+                  left: 12,
+                  right: 12,
+                  child: FriendRequest(friends),
+                ),
+                Positioned(
+                  right: 20,
+                  bottom: 44,
+                  child: GameButton(
+                    'Find queen',
+                    () => setState(visit.goToQueen),
+                    primary: true,
+                    icon: Icons.explore_rounded,
+                    width: 155,
+                    height: 50,
+                  ),
+                ),
+                if (MediaQuery.sizeOf(context).width > 480)
+                  Positioned(
+                    bottom: 16,
+                    left: 156,
+                    right: 186,
+                    child: IgnorePointer(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: DecoratedBox(
+                          decoration: panel(),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 7,
+                            ),
+                            child: Text(
+                              visit.guided ? 'Walking to the queen…' : 'Drag to look around  •  Tap the ground to walk',
+                              style: label(16),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -751,7 +934,10 @@ class _PlayState extends State<Play>
 
   @override
   Widget build(BuildContext context) {
+    if (game.visit case final visit?) return _inside(visit);
     final tiny = MediaQuery.sizeOf(context).width < 600;
+    final destination =
+        watching ?? game.rivals.where((n) => !n.captured).firstOrNull;
     final edge = underground && selection.ants.isNotEmpty
         ? game.facingTunnel(selection.ants.first, digDirection)
         : null;
@@ -760,6 +946,7 @@ class _PlayState extends State<Play>
         child: CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.home): _home,
+            const SingleActivator(LogicalKeyboardKey.keyX): _deselect,
             const SingleActivator(LogicalKeyboardKey.keyF): () {
               if (selection.ants.isNotEmpty) _action(ActionKey.shoot);
             },
@@ -776,13 +963,15 @@ class _PlayState extends State<Play>
           child: Focus(
             autofocus: true,
             onKeyEvent: (_, event) {
-              if (event is KeyDownEvent &&
-                  (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
-                      event.logicalKey == LogicalKeyboardKey.shiftRight)) {
-                setState(_deselect);
-                return KeyEventResult.handled;
+              if (event.logicalKey != LogicalKeyboardKey.arrowDown) {
+                return KeyEventResult.ignored;
               }
-              return KeyEventResult.ignored;
+              if (event is KeyDownEvent) {
+                blastKeyHeld = HardwareKeyboard.instance.isShiftPressed;
+                if (blastKeyHeld && !event.synthesized) _tunnel(blast: true);
+              }
+              if (event is KeyUpEvent) blastKeyHeld = false;
+              return KeyEventResult.handled;
             },
             child: Stack(
               fit: StackFit.expand,
@@ -796,6 +985,19 @@ class _PlayState extends State<Play>
                     left: 18,
                     bottom: tiny ? 230 : 136,
                     child: _joystick(),
+                  ),
+                if (watching == null && selection.ants.isNotEmpty)
+                  Positioned(
+                    right: 18,
+                    bottom: tiny ? 306 : 214,
+                    child: GameButton(
+                      'Moby Blast',
+                      () => _tunnel(blast: true),
+                      hint: 'Moby Blast (Shift + Down Arrow)',
+                      icon: Icons.arrow_downward_rounded,
+                      width: 152,
+                      height: 46,
+                    ),
                   ),
                 if (watching == null && selection.ants.isNotEmpty)
                   Positioned(
@@ -824,6 +1026,19 @@ class _PlayState extends State<Play>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
+                      if (destination != null &&
+                          (watching != null || game.invasion == null))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 9),
+                          child: GameButton(
+                            'Visit ${destination.name}',
+                            () => setState(() => _enterNest(destination)),
+                            icon: Icons.travel_explore_rounded,
+                            width: 164,
+                            height: 46,
+                            hint: 'Enter ${destination.name}',
+                          ),
+                        ),
                       if (game.invasion != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 9),
@@ -859,7 +1074,7 @@ class _PlayState extends State<Play>
                       if (watching case final nest?)
                         GameButton(
                           'Leave ${nest.name}',
-                          () => _show(follow.room >= 0),
+                          () => _show(follow.underground),
                           width: 164,
                           height: 44,
                           icon: Icons.arrow_back_rounded,
@@ -905,6 +1120,12 @@ class _PlayState extends State<Play>
                     () => _pause(map: true),
                     _pause,
                   ),
+                ),
+                Positioned(
+                  top: 132,
+                  left: 12,
+                  right: 12,
+                  child: FriendRequest(friends),
                 ),
                 Positioned(
                   left: 6,

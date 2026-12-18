@@ -5,6 +5,8 @@ import 'package:ant_life/game/nest.dart';
 import 'package:ant_life/game/save.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures.dart';
+
 void main() {
   late Colony game;
   late Rival nest;
@@ -36,7 +38,7 @@ void main() {
       game.rivals.every((r) => r.reserve == 16 && r.tunnels.length == 11),
       isTrue,
     );
-    game.tunnel(game.queen);
+    startInNest(game);
     wait(2);
     expect(game.invasion!.squad, hasLength(3));
     expect(nest.reserve, 13);
@@ -47,7 +49,7 @@ void main() {
   test(
     'A raid resumes after saving, bites a lone queen and rotates attackers',
     () {
-      game.tunnel(game.queen);
+      startInNest(game);
       game.rivals.first.reserve = 12;
       game.rivals[1].reserve = 12;
       wait(36);
@@ -62,13 +64,14 @@ void main() {
       expect(game.queen.stunnedUntil, greaterThan(0));
       wait(14);
       expect(game.invasion, isNull);
-      wait(18);
+      // Another colony can attack 28 seconds after the last raid ends.
+      wait(game.seconds(game.nextInvasion) + 1);
       expect(game.invasion!.source, 1);
     },
   );
 
   test('A closed passage blocks raiders until it is opened', () {
-    game.tunnel(game.queen);
+    startInNest(game);
     final door = game.addRoom(nest.tunnels.first.at + const Spot(-90, 0), 0);
     game.walls.add(door);
     nest.reserve = 12;
@@ -82,7 +85,9 @@ void main() {
   });
 
   test('Capturing the attacker recruits the squad and its unhatched brood', () {
-    game.tunnel(game.queen);
+    startInNest(game);
+    // Count only the rival brood in this test.
+    game.autoLay = false;
     game.nextInvasion = 63 * Colony.hz;
     wait(63);
     expect(game.invasion!.source, 0);
@@ -90,6 +95,8 @@ void main() {
       game.shoot([game.queen], nest.at);
       wait(1);
     }
+    // The last two points come from the next acid pulses.
+    wait(1);
     expect(nest.captured, isTrue);
     expect(game.invasion, isNull);
     expect(game.workers, nest.workers + 4);

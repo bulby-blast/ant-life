@@ -35,7 +35,7 @@ Dig in any direction and keep expanding the nest. As your colony grows, you can 
 
 ## Laying and hatching eggs
 
-Tap or click **Lay egg** once for each egg. Each queen recharges for 25 game seconds before she can lay another egg. She can lay even when food or water runs out. Each egg takes one game minute to hatch.
+Tap or click **Lay egg** or leave your queen idle in a chamber for five game seconds to let her lay eggs on her own. Each queen recharges for 25 game seconds before she can lay another egg. She can lay even when food or water runs out. Each egg takes one game minute to hatch.
 
 ## Growing your colony
 

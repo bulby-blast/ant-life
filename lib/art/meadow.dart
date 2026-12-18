@@ -13,6 +13,11 @@ class Meadow {
   final Colony game;
 
   void paint(Canvas canvas) {
+    terrain(canvas, game.seed);
+    _suppliesAndNest();
+  }
+
+  void terrain(Canvas canvas, int seed) {
     final cam = mesh.camera;
     final w = cam.size.width, h = cam.size.height;
     canvas.drawRect(
@@ -70,7 +75,7 @@ class Meadow {
     final cx = (cam.focus.x / 165).round(), cz = (cam.focus.z / 165).round();
     for (var x = cx - 11; x <= cx + 11; x++) {
       for (var z = cz - 11; z <= cz + 11; z++) {
-        final rand = Random((x * 91771 ^ z * 131027 ^ game.seed) & 0x7fffffff);
+        final rand = Random((x * 91771 ^ z * 131027 ^ seed) & 0x7fffffff);
         final p = ground(
           (x + rand.nextDouble() * .8) * 165,
           (z + rand.nextDouble() * .8) * 165,
@@ -83,7 +88,7 @@ class Meadow {
           (p.z - 65 * sin((p.x - 600) / 230)).abs(),
         );
         final tall = path > 105 && distance > 110;
-        final kind = landmark(game.seed, x, z);
+        final kind = landmark(seed, x, z);
         final height = 80 + rand.nextDouble() * 160;
         final projection = cam.project(p);
         // Keep the view between the lens and the player clear.
@@ -158,6 +163,10 @@ class Meadow {
       }
     }
     shadows.flush(canvas);
+  }
+
+  void _suppliesAndNest() {
+    final cam = mesh.camera;
     if (game.capacity.first > 0 && cam.visible(surface, 140)) {
       mesh.disc(surface, 76, 0xff98542b, inner: 44, onGrass: true);
       mesh.disc(surface, 44, 0xff391e18, onGrass: true);

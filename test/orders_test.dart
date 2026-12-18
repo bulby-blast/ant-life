@@ -4,12 +4,15 @@ import 'package:ant_life/art/camera.dart';
 import 'package:ant_life/art/nest_scene.dart';
 import 'package:ant_life/game/colony.dart';
 import 'package:ant_life/game/nest.dart';
+import 'package:ant_life/game/visit.dart';
 import 'package:ant_life/services/device.dart';
 import 'package:ant_life/ui/play.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'fixtures.dart';
 
 void main() {
   test('Terrain picks match the perspective camera after orbiting', () {
@@ -29,7 +32,7 @@ void main() {
   });
 
   testWidgets(
-    'Shift stops steering and cancels aiming without grabbing the queen again',
+    'X stops steering and cancels aiming without grabbing the queen again',
     (tester) async {
       final game = Colony('Deselect', Species.weaver, 42);
       final play = Controls(tester, PointerDeviceKind.mouse);
@@ -37,14 +40,14 @@ void main() {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyW);
       await play.step(500);
       await play.tool('Attack');
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyX);
       await play.step();
       final stopped = game.queen.at;
       await play.step(600);
       expect(play.scene.selected, isEmpty);
       expect(play.scene.order, Order.select);
       expect(game.queen.at, stopped);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyX);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await play.step();
@@ -57,11 +60,136 @@ void main() {
     final mouse = kind == PointerDeviceKind.mouse;
     final size = mouse ? const Size(1200, 700) : const Size(800, 1024);
 
+    testWidgets('Moby Blast descends once per press by ${kind.name}', (
+      tester,
+    ) async {
+      final game = Colony('Mound', Species.weaver, 42);
+      final play = Controls(tester, kind);
+      await play.start(game, size);
+      for (final key in [
+        LogicalKeyboardKey.shiftLeft,
+        LogicalKeyboardKey.shiftRight,
+      ]) {
+        final before = game.queen.at;
+        if (mouse) {
+          await tester.sendKeyEvent(key);
+          expect(game.queen.job?.blasting, isNot(true));
+          await tester.sendKeyDownEvent(key);
+          expect(game.queen.job?.blasting, isNot(true));
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+        } else {
+          await play.tool('Moby Blast (Shift + Down Arrow)');
+        }
+        await play.step(500);
+        expect(find.textContaining('Digging down one level'), findsOneWidget);
+        expect(play.scene.selected, {game.queen});
+        await play.step(2000);
+        final stopped = game.queen.at;
+        expect(stopped.y, greaterThan(before.y));
+        expect(stopped, game.center(game.queen.room));
+        if (mouse) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+          await tester.sendKeyUpEvent(key);
+        }
+        await play.step(600);
+        expect(game.queen.at, stopped);
+        if (mouse) await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      }
+      expect(game.slots, 2);
+      expect(game.soil, hasLength(20));
+    });
+
+    testWidgets(
+      'One tunnel input tosses ten grains then stops by ${kind.name}',
+      (tester) async {
+        final game = Colony('Hillside', Species.weaver, 42);
+        final play = Controls(tester, kind);
+        await play.start(game, size);
+        if (mouse) {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+          await play.step(900);
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+          await play.step(900);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+        } else {
+          await play.tool('Dig tunnel');
+          await play.step(1800);
+        }
+        expect(game.soil, hasLength(10));
+        expect(find.textContaining('10 grains tossed'), findsOneWidget);
+        final stopped = game.queen.at;
+        expect(stopped.distanceTo(surface), inInclusiveRange(1, 20));
+        await play.step(6000);
+        expect(game.queen.at, stopped);
+        expect(game.digging.first, 1);
+      },
+    );
+
+    testWidgets('Walk inside rival nests and leave by ${kind.name}', (
+      tester,
+    ) async {
+      final game = Colony('Guest', Species.weaver, 42);
+      final play = Controls(tester, kind);
+      await play.start(game, size);
+      await play.tool('Enter Clover');
+      final visit = game.visit!;
+      expect(visit.nest, game.rivals.first);
+      await play.step(2600);
+      expect(visit.scout.at, NestVisit.arrival);
+      expect(find.text('Clover  •  Nursery'), findsOneWidget);
+      await tester.tapAt(
+        Offset(size.width * .5, size.height * .75),
+        kind: kind,
+      );
+      await play.step(600);
+      expect(visit.scout.at.z, greaterThan(NestVisit.arrival.z));
+      await tester.tap(find.text('Find queen'), kind: kind);
+      await play.step(1000);
+      expect(visit.scout.at, NestVisit.arrival);
+      await tester.dragFrom(
+        size.center(Offset.zero),
+        const Offset(95, 25),
+        kind: kind,
+      );
+      await play.step();
+      expect(visit.yaw.abs(), greaterThan(.1));
+      if (mouse) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyS);
+        await play.step(600);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.keyS);
+      } else {
+        final stick = tester.getCenter(find.byIcon(Icons.open_with_rounded));
+        final finger = await tester.startGesture(stick);
+        await finger.moveBy(const Offset(0, 40));
+        await play.step(600);
+        await finger.up();
+      }
+      expect(visit.scout.at.z, lessThan(NestVisit.arrival.z));
+      await tester.tap(find.text('Find queen'), kind: kind);
+      await play.step(1200);
+      expect(visit.scout.at, NestVisit.arrival);
+      await play.tool('Leave nest');
+      expect(game.visit, isNull);
+      expect(play.scene.selected.single, game.queen);
+      await play.tool('World map');
+      await play.step(500);
+      await tester.tap(find.text('Colonies'), kind: kind);
+      await play.step();
+      await play.tool('Visit Ember');
+      await play.step(500);
+      await play.step(2600);
+      expect(game.visit!.nest, game.rivals[1]);
+      expect(game.visit!.inNursery, isTrue);
+      expect(game.rivals[1].hp, game.rivals[1].strength);
+      await play.tool('Leave nest');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets(
       'Steer left, wall off the tunnel, then walk through with ${kind.name}',
       (tester) async {
         final game = Colony('Tunnel', Species.weaver, 43);
-        game.tunnel(game.queen);
+        startInNest(game);
         final edge = game.addRoom(game.center(0) + const Spot(-285, 0), 0);
         final play = Controls(tester, kind);
         await play.start(game, size);
@@ -90,7 +218,9 @@ void main() {
         } else {
           await play.tool('Dig through wall');
         }
-        await play.step(2300);
+        await play.step(1500);
+        expect(game.walls, {edge});
+        await play.step(3600);
         expect(game.walls, isEmpty);
         expect(game.queen.room, edge);
         if (mouse) {
@@ -105,7 +235,12 @@ void main() {
         expect(play.scene.camera.underground, isTrue);
         expect(play.scene.digDirection.x, closeTo(-1, .001));
         await play.tool('Dig tunnel');
-        expect(game.center(game.queen.room).x, lessThan(stopped.x));
+        expect(game.queen.job?.duty, Duty.dig);
+        await play.step(6500);
+        expect(game.queen.room, edge);
+        expect(game.queen.at.x, lessThan(stopped.x));
+        expect(game.queen.at.distanceTo(stopped), lessThan(46));
+        expect(game.queen.job!.waitingForGrain, isTrue);
         expect(tester.takeException(), isNull);
       },
     );
@@ -116,6 +251,7 @@ void main() {
       final game = Colony('Hunter', Species.weaver, 42)..nextVisitor = 100000;
       final play = Controls(tester, kind);
       await play.start(game, size);
+      expect(find.text('30/30'), findsOneWidget);
       final clover = game.rivals.first;
       final guard = clover.defenders.last;
       await play.tool('Attack');
@@ -129,15 +265,16 @@ void main() {
       expect(game.queen.job?.foeId, guard.id);
       expect(play.scene.order, Order.select);
       if (mouse) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.shiftRight);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
         await play.step();
       } else {
-        await play.tool('Deselect ants (Shift)');
+        await play.tool('Deselect ants (X)');
       }
       expect(play.scene.selected, isEmpty);
       expect(game.queen.job?.foeId, guard.id);
       await play.step(3600);
       expect(guard.stunnedUntil, greaterThan(0));
+      expect(guard.hp, 6);
       expect(clover.hp, clover.strength);
       await play.tool('Select queen');
       await play.tool('Return to nest');
@@ -170,7 +307,7 @@ void main() {
       tester,
     ) async {
       final game = Colony('Home', Species.weaver, 42);
-      game.tunnel(game.queen);
+      startInNest(game);
       final room = game.addRoom(game.center(0) + const Spot(-285, 0), 0);
       final worker = Ant(1, room, network: game.sites)
         ..job = Job(Duty.roam, room);
@@ -189,6 +326,7 @@ void main() {
       expect(game.ants.every((a) => a.room == 0), isTrue);
       await play.tool('Select queen');
       game.tunnel(game.queen, heading: 0);
+      await play.step(6300);
       final remote = game.queen.room;
       other
         ..room = remote
@@ -205,7 +343,7 @@ void main() {
 
     testWidgets('Pick a red ant underground by ${kind.name}', (tester) async {
       final game = Colony('Tunnel', Species.weaver, 43)..nextVisitor = 100000;
-      game.tunnel(game.queen);
+      startInNest(game);
       game.rivals.first.reserve = 12;
       game.advance(const Duration(milliseconds: 36500));
       final play = Controls(tester, kind);
@@ -223,7 +361,8 @@ void main() {
       expect(game.queen.job?.foeId, raider.id);
       expect(game.queen.job?.room, wave.entry);
       await play.step(1400);
-      expect(wave.squad, isNot(contains(raider)));
+      expect(wave.squad, contains(raider));
+      expect(raider.hp, raider.maximum - 4);
       expect(tester.takeException(), isNull);
     });
 
@@ -231,7 +370,8 @@ void main() {
       tester,
     ) async {
       final game = Colony('Nursery', Species.weaver, 42)..nextVisitor = 100000;
-      game.tunnel(game.queen);
+      startInNest(game);
+      game.autoLay = false;
       final second = Ant(-10000, 0, network: game.sites, royal: true);
       game.ants.add(second);
       final play = Controls(tester, kind);
@@ -262,7 +402,7 @@ void main() {
       tester,
     ) async {
       final game = Colony('Tunnel', Species.weaver, 43)..nextVisitor = 100000;
-      game.tunnel(game.queen);
+      startInNest(game);
       final play = Controls(tester, kind);
       await play.start(game, size);
       await play.tool('World map');
@@ -283,7 +423,8 @@ void main() {
       await tester.tap(find.text('Defend'), kind: kind);
       await play.step();
       expect(game.queen.job?.duty, Duty.defend);
-      expect(game.canLay, isTrue);
+      expect(game.laid, 2);
+      expect(game.canLay, isFalse);
       // Let the attackers emerge from under the top HUD into the open.
       await play.step(5000);
       await play.tool('Shoot acid');
@@ -294,22 +435,34 @@ void main() {
       await play.step(100);
       expect(game.shots, isNotEmpty);
       await play.step(550);
-      expect(wave.squad.length, lessThan(count));
+      expect(wave.squad.length, count);
+      expect(wave.squad.first.acidHits, isNotEmpty);
+      expect(wave.squad.first.hp, lessThan(wave.squad.first.maximum));
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('Dig, turn, raise queens and raid by ${kind.name}', (
       tester,
     ) async {
-      final game = Colony('Frontier', Species.weaver, 42);
+      final game = Colony('Frontier', Species.weaver, 42)..autoLay = false;
       final play = Controls(tester, kind);
       await play.start(game, size);
       Future<void> tunnel() async {
-        if (mouse) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.space);
-          await play.step();
-        } else {
-          await play.tool('Dig tunnel');
+        for (var i = 0; i < Colony.chamberGrains; i++) {
+          if (mouse) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.space);
+          } else {
+            await play.tool('Dig tunnel');
+          }
+          await play.step(900);
+          expect(game.soil, isNotEmpty);
+          if (i == 0) {
+            final ant = play.scene.selected.first;
+            expect(ant.job!.waitingForGrain, isTrue);
+            final stopped = ant.at;
+            await play.step(1200);
+            expect(ant.at, stopped);
+          }
         }
       }
 
@@ -351,6 +504,8 @@ void main() {
       final clover = game.rivals.first;
       await tester.tapAt(play.scene.camera.screen(clover.flag), kind: kind);
       await play.step(550);
+      expect(clover.hp, lessThan(clover.strength));
+      await play.step(1000);
       expect(clover.captured, isTrue);
       expect(find.text('Dig to Clover'), findsOneWidget);
       await play.tool('Connect Clover');
@@ -390,7 +545,7 @@ void main() {
       final pod = podCenter(0, 2);
       await play.tool('Shoot acid');
       await tester.tapAt(cam.screen(pod), kind: kind);
-      await play.step(500);
+      await play.step(550);
       expect(game.openedPods, {(0, 2)});
       await play.step(600);
       final end = Offset(size.width * .57, size.height * .54);
@@ -481,6 +636,7 @@ void main() {
         await play.tool('Add or remove ants');
       }
       expect(play.scene.selected, {left, game.queen});
+      expect(game.ants.any((a) => a.job?.blasting == true), isFalse);
       await play.tool('Move');
       await tester.tapAt(cam.screen(game.center(2)), kind: kind);
       await play.step();

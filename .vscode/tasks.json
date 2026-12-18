@@ -11,6 +11,14 @@
         "isDefault": true
       },
       "problemMatcher": []
+    },
+    {
+      "label": "Play Ant Life on Wi-Fi",
+      "type": "process",
+      "command": "dart",
+      "args": ["run", "tool/friends_server.dart", "--lan"],
+      "dependsOn": "Build Ant Life for Web",
+      "problemMatcher": []
     }
   ]
 }

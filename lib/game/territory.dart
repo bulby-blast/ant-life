@@ -1,8 +1,7 @@
 part of 'colony.dart';
 
-class Rival {
-  Rival(this.name, this.at, this.strength, this.queenId, List<Site> network)
-    : hp = strength {
+class Rival with Health {
+  Rival(this.name, this.at, this.strength, this.queenId, List<Site> network) {
     for (var i = 0; i < guards; i++) {
       defenders.add(
         Ant(queenId + i + 1, -1, network: network)..at = patrol(i, 0),
@@ -41,7 +40,7 @@ class Rival {
   double get radius => 200 + min(5, tunnels.length - 2) * 20.0;
 
   bool threatens(Ant ant) {
-    if (captured || ant.room >= 0) return false;
+    if (captured || ant.defeated || ant.room >= 0) return false;
     final delta = ant.at - at;
     return delta.x * delta.x + delta.z * delta.z <= radius * radius &&
         ant.at.y <= ground(ant.at.x, ant.at.z).y + 2;
@@ -77,7 +76,8 @@ class Rival {
   final String name;
   final Spot at;
   final int strength;
-  int hp;
+  @override
+  int get maximum => strength;
   int? room;
   int? diggingUntil;
   bool get captured => room != null;
@@ -120,6 +120,44 @@ extension Territory on Colony {
     say('Raiding ${nest.name}! Hit the red flag with acid to help.');
   }
 
+  // Measure from the feet to the jaws of both models, including the lunge.
+  double _guardReach(Ant ant) => 40 + 54 * modelScale(ant, species);
+
+  // A passing bite never replaces an order or sends an ant off on a chase.
+  void _biteNearbyGuard(Ant ant) {
+    if (ant.underground ||
+        ant.defeated ||
+        stunned(ant) ||
+        tick - ant.sprayTick <= Spray.release ||
+        tick - ant.biteTick < Colony.hz) {
+      return;
+    }
+    // The sword, bug hunts and flag raids have their own chosen targets.
+    final duty = ant.job?.duty;
+    if (duty == Duty.strike || duty == Duty.attack || duty == Duty.raid) {
+      return;
+    }
+
+    Ant? nearest;
+    var closest = _guardReach(ant);
+    for (final nest in rivals) {
+      if (nest.captured) continue;
+      for (final guard in nest.defenders) {
+        if (guard.defeated) continue;
+        final distance = ant.at.distanceTo(guard.at);
+        if (distance < closest) {
+          nearest = guard;
+          closest = distance;
+        }
+      }
+    }
+    if (nearest == null) return;
+    ant.face(nearest.at);
+    ant.biteTick = tick;
+    _hurtGuard(nearest, Colony.biteDamage);
+    cue = Cue.hit;
+  }
+
   void _defend(Rival nest) {
     final intruders = ants.where(nest.threatens).toList();
     if (!nest.alert && intruders.isNotEmpty) {
@@ -129,25 +167,43 @@ extension Territory on Colony {
     final canBite = tick >= nest.biteReady;
     for (final (index, guard) in nest.defenders.indexed) {
       if (stunned(guard)) continue;
+      if (guard.defeated) {
+        guard.hp = guard.maximum;
+        guard.at = nest.patrol(index, tick);
+      }
       if (!nest.alert) {
         guard.walk(nest.patrol(index, tick), 5);
         continue;
       }
       final victim = intruders[index % intruders.length];
-      // Spread out around the intruder so the guards do not pile up.
-      final angle = 2 * pi * index / nest.guards;
+      // Approach from this side instead of running through the other ant.
+      final offset = guard.at - victim.at;
+      var angle = offset.magnitude < 1
+          ? 2 * pi * index / nest.guards
+          : atan2(offset.z, offset.x);
+      final reach = _guardReach(victim);
+      final gap = reach - 10;
+      // If another guard got here first, sidestep around the victim.
+      if (offset.magnitude < reach) {
+        for (var i = 0; i < index; i++) {
+          final other = nest.defenders[i];
+          if (other.defeated || guard.at.distanceTo(other.at) >= 40) continue;
+          angle += 7 / gap;
+          break;
+        }
+      }
       final target = ground(
-        victim.at.x + cos(angle) * 46,
-        victim.at.z + sin(angle) * 46,
+        victim.at.x + cos(angle) * gap,
+        victim.at.z + sin(angle) * gap,
       );
       guard.walk(target, 7);
       guard.face(victim.at);
-      if (canBite && !stunned(victim) && guard.at.distanceTo(victim.at) < 65) {
+      if (canBite &&
+          !stunned(victim) &&
+          guard.at.distanceTo(victim.at) < reach - 4) {
         guard.biteTick = tick;
-        victim.stunnedUntil = tick + Colony.hz;
+        _bitten(victim);
         nest.biteReady = tick + 3 * Colony.hz;
-        cue = Cue.hit;
-        say('${nest.name} guard bite! Dizzy for one second.', duration: 1);
       }
     }
   }
@@ -176,6 +232,9 @@ extension Territory on Colony {
   }
 
   void _raids() {
+    for (final ant in ants) {
+      _biteNearbyGuard(ant);
+    }
     for (final (i, nest) in rivals.indexed) {
       _brood(nest);
       if (nest.captured) continue;
@@ -196,16 +255,13 @@ extension Territory on Colony {
       for (final ant in raiders) {
         ant.biteTick = tick;
       }
-      _damageNest(
-        nest,
-        raiders.fold(0, (n, a) => n + (a.caste == Caste.army ? 3 : 1)),
-      );
+      _damageNest(nest, raiders.length * Colony.biteDamage);
     }
   }
 
   void _damageNest(Rival nest, int damage) {
     if (nest.captured) return;
-    nest.hp = max(0, nest.hp - damage);
+    nest.takeDamage(damage);
     if (nest.hp > 0) return;
     final index = rivals.indexOf(nest);
     capacity[0] = max(1, capacity[0]);
@@ -229,9 +285,10 @@ extension Territory on Colony {
         release(ant);
       }
       if (ant.job?.duty != Duty.raid || ant.job!.room != index) continue;
-      ant.job = null;
+      // The raiders are already at this hill. Use its own entrance while
+      // the workers are still digging the link back to the home colony.
+      ant.job = Job(Duty.enter, hall);
       ant.stunnedUntil = tick;
-      ant.go(hall);
     }
     final recruit = Ant(nest.queenId, joined[1], network: sites, royal: true);
     if (nest.eggs > 0) recruit.eggReadyAt = nest.layAt;
@@ -242,6 +299,8 @@ extension Territory on Colony {
       guard
         ..room = hall
         ..at = center(hall)
+        ..hp = guard.maximum
+        ..acidHits.clear()
         ..stunnedUntil = 0;
       ants.add(guard);
     }

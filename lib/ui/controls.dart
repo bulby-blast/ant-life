@@ -216,9 +216,19 @@ Future<void> guide(BuildContext context) => showDialog<void>(
   builder: (context) => GamePanel('How to play', [
     for (final (icon, title, body) in [
       (
+        Icons.grid_view_rounded,
+        'Play 2D with a weaver queen',
+        'Steer with the joystick, arrows or WASD. Tap Dig or press Space once per short step. Watch 10 grains fly! Tap Acid or press F to shoot through soil. Tap Egg or press E to hatch a worker in five seconds.',
+      ),
+      (
         Icons.construction_rounded,
-        'Dig your nest',
-        'Use the joystick, WASD or arrows inside your nest. Point the gold arrow at dirt and press Space or tap Tunnel to dig.',
+        'Play 3D in the forest',
+        'Use the joystick, WASD or arrows inside your nest. Point the gold arrow at dirt and press Space or tap Tunnel once. Your ant tosses 10 grains and stops. Press once per scoop. Eight scoops finish a new tunnel.',
+      ),
+      (
+        Icons.arrow_downward_rounded,
+        'Moby Blast',
+        'Tap Moby Blast or press Shift + Down Arrow to dig down one level. In 2D you go straight down. In 3D, aim at soil to open a sloping tunnel to a deeper room.',
       ),
       (
         Icons.shield_rounded,
@@ -228,12 +238,12 @@ Future<void> guide(BuildContext context) => showDialog<void>(
       (
         Icons.egg_rounded,
         'Grow your colony',
-        'Each egg hatches in ${Colony.hatchSeconds} seconds. The egg button counts down ${Colony.rechargeSeconds} seconds until that queen can lay again. A queen hatches every 5 to 10 eggs. Tap the crown to switch queens.',
+        'Tap the egg or let a queen rest in a chamber for ${Colony.idleEggSeconds} game seconds. Each queen waits ${Colony.rechargeSeconds} seconds between eggs. Eggs hatch after ${Colony.hatchSeconds} seconds. Change Auto eggs in Pause. A queen hatches every 5 to 10 eggs. Tap the crown to switch queens.',
       ),
       (
         Icons.pest_control_rounded,
         'Give orders',
-        'Tap an ant. Use group + or Shift and drag a box to select a team. Tap Deselect or press Shift to let them finish their orders on their own.',
+        'Tap an ant. Use group + or Shift and drag a box to select a team. Tap Deselect or press X to let them finish their orders on their own.',
       ),
       (
         Icons.arrow_forward_rounded,
@@ -246,14 +256,24 @@ Future<void> guide(BuildContext context) => showDialog<void>(
         'When an order ends, ants fetch berries and water, dig and move eggs. Tap the circle arrows to end an order early.',
       ),
       (
+        Icons.favorite_rounded,
+        'Lives and damage',
+        'Workers have 10 lives, soldiers have 20 and queens have 30. Each bite takes 4. Acid takes 1 straight away and 1 each second for 5 seconds. At zero, your ant rests for 10 seconds and returns home with full lives.',
+      ),
+      (
         Icons.shield_rounded,
         'Defend the surface',
-        'Choose the sword or press E for a bite. Choose Acid or press F to shoot. Then tap a bug, a red ant, a red flag or a purple pod. Tap the same button again to cancel.',
+        'Your ants bite nearby guards automatically. Choose the sword (E) to chase a target or Acid (F) to shoot. Then tap a bug, a red ant, a red flag or a purple pod. Tap the same button again to cancel.',
       ),
       (
         Icons.flag_rounded,
         'Watch the red ring',
         'Rivals dig their own tunnels. Each new room makes their guards spot you farther away, up to five upgrades. Step inside the ring and they chase you. Run out or spray them with acid.',
+      ),
+      (
+        Icons.travel_explore_rounded,
+        'Walk inside a rival nest',
+        'Tap Visit Clover or pick Visit on the Colonies map. Your scout walks to the queen. Drag to look around and tap the ground to walk. Find queen guides you back. Leave returns you to your ants.',
       ),
       (
         Icons.map_rounded,
@@ -306,3 +326,57 @@ Future<void> guide(BuildContext context) => showDialog<void>(
     ),
   ]),
 );
+
+class Joystick extends StatelessWidget {
+  const Joystick(this.stick, this.onChange, {super.key});
+
+  final Offset stick;
+  final ValueChanged<Offset> onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    void steer(Offset p) {
+      final d = (p - const Offset(59, 59)) / 39;
+      onChange(d.distance > 1 ? d / d.distance : d);
+    }
+
+    return Semantics(
+      label: 'Walk',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanDown: (event) => steer(event.localPosition),
+        onPanStart: (event) => steer(event.localPosition),
+        onPanUpdate: (event) => steer(event.localPosition),
+        onPanCancel: () => onChange(Offset.zero),
+        onPanEnd: (_) => onChange(Offset.zero),
+        child: Container(
+          width: 118,
+          height: 118,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0x800e3324),
+            border: Border.all(color: const Color(0xaafff5cb), width: 2),
+          ),
+          alignment: Alignment.center,
+          child: Transform.translate(
+            offset: stick * 36,
+            child: Container(
+              width: 54,
+              height: 54,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xe3fff1bf),
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: const Icon(
+                Icons.open_with_rounded,
+                color: spruce,
+                size: 32,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../game/colony.dart';
 import '../game/encounter.dart';
 import '../game/nest.dart';
+import '../game/pose.dart';
 import 'ant_model.dart';
 import 'camera.dart';
 import 'chambers.dart';
@@ -101,9 +102,7 @@ class NestScene extends CustomPainter {
     final ants = game.ants
         .where(
           (a) =>
-              (a.room == -1 && a.at.y <= ground(a.at.x, a.at.z).y + 2) ==
-                  outside &&
-              camera.visible(a.at, 100),
+              a.underground == camera.underground && camera.visible(a.at, 100),
         )
         .toList();
     final enemy = outside ? game.bug : null;
@@ -111,7 +110,8 @@ class NestScene extends CustomPainter {
       final r = modelScale(a, game.species);
       mesh.disc(a.at, 48 * r, 0x351b1409, onGrass: outside);
       final axis = Spot(cos(a.heading), 0, sin(a.heading));
-      for (final k in [-35.0, 0.0, 27.0]) {
+      final lift = Spray(game.tick - a.sprayTick).lift;
+      for (final k in [-35.0 + lift * 14, 0.0, 27.0]) {
         mesh.disc(
           a.at + axis * (k * r),
           21 * r,
@@ -120,7 +120,7 @@ class NestScene extends CustomPainter {
           sides: 12,
         );
       }
-      if (selected.contains(a)) {
+      if (selected.contains(a) && (!a.scooping || selected.length > 1)) {
         mesh.disc(a.at, 68 * r, 0xffffdc44, inner: 64 * r, onGrass: outside);
         if (a.job case final job?
             when job.target != null &&
@@ -131,11 +131,43 @@ class NestScene extends CustomPainter {
         }
       }
     }
+    // Loose soil settles to the new floor as the shaft gets deeper.
+    final shaft = ants.where((a) => a.scooping && a.room < 0).firstOrNull;
+    final dirt = <(SoilGrain, Spot)>[];
+    if (!outside) {
+      for (final grain in game.soil) {
+        if (!camera.visible(grain.end, 180)) continue;
+        var floor = grain.end.y;
+        if (shaft != null && grain.end.distanceTo(shaft.at) < 190) {
+          floor = shaft.at.y - grain.size * .6;
+        }
+        final point = grain.at(game.tick, floor: floor);
+        dirt.add((grain, point));
+        mesh.disc(
+          Spot(point.x, floor + grain.size * .7, point.z),
+          grain.size * 1.3,
+          0x681d0c05,
+          sides: 8,
+        );
+      }
+    }
     if (enemy != null) mesh.disc(enemy.at, 47, 0x66151808, onGrass: true);
     mesh.flush(canvas);
 
+    for (final (grain, point) in dirt) {
+      soilParticle(
+        mesh,
+        point,
+        grain.size,
+        color: game.tick - grain.thrown < 12 ? 0xffffca77 : 0xffe49a4e,
+      );
+    }
     for (final a in ants) {
       final r = modelScale(a, game.species);
+      final spray = Spray(game.tick - a.sprayTick);
+      final scoop = a.scooping && a.job!.scoopTick != 0
+          ? Scoop(a.job!.scoopTick)
+          : null;
       insect(
         mesh,
         bodyFrame(a.at, a.heading, outside),
@@ -143,11 +175,17 @@ class NestScene extends CustomPainter {
         r,
         a.stride,
         caste: a.caste,
+        spray: spray,
+        scoop: scoop,
+        looseSoil: a.job?.scoopsLeft != null,
         walking:
-            a.path.isNotEmpty ||
-            (a.exploring
-                ? a.at != a.job!.target
-                : a.job != null || a != game.queen),
+            !game.stunned(a) &&
+            spray.age > Spray.release &&
+            (scoop == null || scoop.age > Scoop.release) &&
+            (a.path.isNotEmpty ||
+                (a.exploring
+                    ? a.at != a.job!.target
+                    : a.job != null || a != game.queen)),
         time: game.tick / 9 + a.id,
         biteAge: game.tick - a.biteTick,
       );
@@ -203,7 +241,8 @@ class NestScene extends CustomPainter {
       }
       if (order == Order.select &&
           selected.isNotEmpty &&
-          selected.first.room >= 0) {
+          selected.first.room >= 0 &&
+          !selected.first.scooping) {
         final lead = selected.first;
         final at = game.passage(lead) != null
             ? lead.at
@@ -215,17 +254,24 @@ class NestScene extends CustomPainter {
       }
     }
     for (final shot in game.shots) {
+      if (shot.age < 0) continue;
       if (shot.age < Shot.flight) {
-        for (var j = 0; j < 5; j++) {
-          final r = 10 - j * 1.7;
-          mesh.oval(
-            Frame(shot.position(shot.age - j)),
-            r,
-            r,
-            r,
-            0xffbdff34,
-            sides: 8,
-          );
+        // Stretch the jet into a thin stream and a string of smaller drops.
+        for (var j = 0; j < 7; j++) {
+          final age = shot.age - j * .38;
+          if (age < 0) break;
+          final point = shot.position(age);
+          final r = j == 0 ? 7.0 : 4.5 - j * .52;
+          if (j < 4 && age >= .38) {
+            mesh.rod(
+              point,
+              shot.position(age - .38),
+              r * .7,
+              r * .4,
+              0xffaeda29,
+            );
+          }
+          mesh.oval(Frame(point), r, r, r, 0xffbdff34, sides: 10, gloss: 165);
         }
       } else {
         final t = (shot.age - Shot.flight) / Shot.splash;
@@ -240,7 +286,18 @@ class NestScene extends CustomPainter {
     mesh.flush(canvas);
 
     for (final a in ants) {
-      if (game.stunned(a)) _label(canvas, a.at.above(82), 'Dizzy');
+      if (a.defeated) {
+        _label(
+          canvas,
+          a.at.above(82),
+          'Resting ${game.seconds(a.stunnedUntil)}s',
+        );
+      } else {
+        if (a.hp < a.maximum) {
+          _lifeBar(canvas, a, 84 * modelScale(a, game.species));
+        }
+        if (game.stunned(a)) _label(canvas, a.at.above(112), 'Dizzy');
+      }
     }
     if (outside) {
       if (camera.pitch < pi / 2) {
@@ -251,10 +308,19 @@ class NestScene extends CustomPainter {
             _target(canvas, base.at.above(42));
             if (order == Order.attack) {
               for (final guard in base.defenders) {
-                if (camera.visible(guard.at, 60)) {
+                if (!guard.defeated && camera.visible(guard.at, 60)) {
                   _target(canvas, guard.at.above(18), radius: 16);
                 }
               }
+            }
+          }
+          for (final guard in base.defenders) {
+            if (guard.defeated || !camera.visible(guard.at, 70)) continue;
+            if (guard.hp < guard.maximum || targeting) {
+              _lifeBar(canvas, guard, 48);
+            }
+            if (game.stunned(guard)) {
+              _label(canvas, guard.at.above(77), 'Dizzy');
             }
           }
           final label = camera.screen(base.flag.above(21));
@@ -270,11 +336,6 @@ class NestScene extends CustomPainter {
                 : '${base.name}  •  ${base.hp} HP  •  $status',
             hostile: base.alert,
           );
-          for (final guard in base.defenders) {
-            if (game.stunned(guard)) {
-              _label(canvas, guard.at.above(52), 'Dizzy');
-            }
-          }
         }
       }
       if (enemy != null && camera.visible(enemy.at, 100)) {
@@ -303,16 +364,17 @@ class NestScene extends CustomPainter {
             hostile: true,
           );
         }
-        if (targeting) {
-          for (final a in wave.squad) {
-            if (camera.visible(a.at, 60)) _target(canvas, a.at.above(18));
-          }
+        for (final a in wave.squad) {
+          if (!camera.visible(a.at, 65)) continue;
+          _lifeBar(canvas, a, 60);
+          if (targeting) _target(canvas, a.at.above(18));
         }
       }
       for (final rival in game.rivals.where((n) => !n.captured)) {
         final p = rival.digTip.above(92);
         if (camera.visible(p, 40) &&
             order == Order.select &&
+            selected.firstOrNull?.scooping != true &&
             p.distanceTo(camera.focus) < 1100) {
           _label(
             canvas,
@@ -344,6 +406,13 @@ class NestScene extends CustomPainter {
         }
       }
     }
+    // Aiming at the surface can put the shooter under the camera's ground.
+    // Show the lead ant side-on so the player can still see the shot.
+    if (order == Order.aim &&
+        selected.isNotEmpty &&
+        !ants.contains(selected.first)) {
+      _shooter(canvas, size, selected.first);
+    }
     if (aim != null) _target(canvas, aim!);
     if (box case final rect?) {
       canvas.drawRect(rect, Paint()..color = const Color(0x55ffde58));
@@ -355,6 +424,57 @@ class NestScene extends CustomPainter {
           ..strokeWidth = 2,
       );
     }
+    canvas.restore();
+  }
+
+  void _shooter(Canvas canvas, Size size, Ant ant) {
+    final radius = min(85.0, (size.height - 410) / 2);
+    if (radius < 42) return;
+    canvas.save();
+    canvas.translate(16, 137);
+    final center = Offset(radius, radius);
+    canvas.drawCircle(center, radius, Paint()..color = _gold);
+    canvas.drawCircle(
+      center,
+      radius - 3,
+      Paint()..color = const Color(0xff532f20),
+    );
+    canvas.clipPath(
+      Path()..addOval(Rect.fromCircle(center: center, radius: radius - 3)),
+    );
+    final scale = modelScale(ant, game.species);
+    final mesh = Mesh(
+      Camera(
+        Size.square(2 * radius),
+        ant.at.above(34 * scale),
+        -ant.heading,
+        .26,
+        174 * scale,
+        underground: true,
+      ),
+    );
+    mesh.disc(ant.at, 115 * scale, 0xff935531);
+    mesh.disc(ant.at.above(1), 55 * scale, 0x771e120b);
+    mesh.flush(canvas);
+    insect(
+      mesh,
+      bodyFrame(ant.at, ant.heading, !ant.underground),
+      game.species,
+      scale,
+      ant.stride,
+      caste: ant.caste,
+      walking: false,
+      time: game.tick / 9 + ant.id,
+      spray: Spray(game.tick - ant.sprayTick),
+    );
+    for (final shot in game.shots) {
+      if (shot.age >= 0 &&
+          shot.age < Shot.flight &&
+          mesh.camera.visible(shot.position(shot.age), 10)) {
+        mesh.oval(Frame(shot.position(shot.age)), 7, 7, 7, 0xffbdff34);
+      }
+    }
+    mesh.flush(canvas);
     canvas.restore();
   }
 
@@ -401,7 +521,7 @@ class NestScene extends CustomPainter {
     );
     if (base.captured) return;
     for (final guard in base.defenders) {
-      if (!camera.visible(guard.at, 70)) continue;
+      if (guard.defeated || !camera.visible(guard.at, 70)) continue;
       mesh.disc(guard.at, 30, 0x52160905, onGrass: true, sides: 14);
       if (base.alert && !game.stunned(guard)) {
         mesh.disc(guard.at, 38, color, inner: 35, onGrass: true);
@@ -445,6 +565,36 @@ class NestScene extends CustomPainter {
         sides: 10,
       );
     }
+  }
+
+  void _lifeBar(Canvas canvas, Ant ant, double height) {
+    final p = camera.screen(ant.at.above(height));
+    final fraction = ant.hp / ant.maximum;
+    final track = Rect.fromCenter(center: p, width: 42, height: 6);
+    const corner = Radius.circular(4);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(track.inflate(1.5), corner),
+      Paint()..color = const Color(0xe6101918),
+    );
+    final color = ant.acidHits.isNotEmpty
+        ? const Color(0xffc7ff38)
+        : fraction <= .3
+        ? const Color(0xffff6256)
+        : fraction <= .6
+        ? _gold
+        : const Color(0xff65e9a6);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          track.left,
+          track.top,
+          track.width * fraction,
+          track.height,
+        ),
+        corner,
+      ),
+      Paint()..color = color,
+    );
   }
 
   void _label(

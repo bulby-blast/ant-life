@@ -3,6 +3,8 @@ import 'package:ant_life/game/nest.dart';
 import 'package:ant_life/game/save.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures.dart';
+
 void main() {
   test('The same guard is chased after saving at 30 and 120 fps', () {
     final game = Colony('Hunt', Species.weaver, 17);
@@ -26,7 +28,7 @@ void main() {
 
   test('Only the targeted invader is bitten and walls block the chase', () {
     final game = Colony('Defence', Species.weaver, 42)..nextVisitor = 100000;
-    game.tunnel(game.queen);
+    startInNest(game);
     final room = game.addRoom(game.center(0) + const Spot(280, 0), 0);
     game.walls.add(room);
     final wave = Invasion(0, room, 0);
@@ -46,7 +48,8 @@ void main() {
     game.walls.clear();
     game.advance(const Duration(milliseconds: 1950));
     expect(game.queen.room, room);
-    expect(wave.squad.single.id, 1);
+    expect(wave.squad.first.hp, 20);
+    expect(foe.hp, 16);
   });
 
   test('Biting a pod gives food once, friendly ants are unharmed', () {

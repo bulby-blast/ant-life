@@ -2,7 +2,8 @@ part of 'colony.dart';
 
 class Invader extends Ant {
   Invader(int id, List<Site> network) : super(id, -1, network: network);
-  bool wounded = false;
+  @override
+  Caste get caste => Caste.army;
 }
 
 /// A rival digs from its hall into one of the player's open rooms. The squad
@@ -17,7 +18,9 @@ class Invasion {
 
 extension UndergroundBattle on Colony {
   void _startInvasion() {
-    if (capacity.first == 0 || !ants.any((a) => a.room >= 0)) return;
+    if (capacity.first == 0 || !ants.any((a) => !a.defeated && a.room >= 0)) {
+      return;
+    }
     final open = capacity.asMap().keys.where((i) => capacity[i] > 0);
     // Rotate through the nests. Each attacks the closest open room.
     for (var offset = 0; offset < rivals.length; offset++) {
@@ -83,8 +86,6 @@ extension UndergroundBattle on Colony {
       return;
     }
     final hall = source.tunnels.first.at;
-    final fallen = <Ant>[];
-    final fought = <Ant>{};
     for (final raider in wave.squad) {
       final travel = age - (raider.id - 1) * 14;
       if (travel < 0) continue;
@@ -116,7 +117,7 @@ extension UndergroundBattle on Colony {
           interceptor.face(raider.at);
           interceptor.biteTick = tick;
           interceptor.job = null;
-          fallen.add(raider);
+          raider.takeDamage(Colony.biteDamage);
           cue = Cue.hit;
           continue;
         }
@@ -125,13 +126,16 @@ extension UndergroundBattle on Colony {
       }
       final nearby = ants
           .where(
-            (a) => a.room == raider.room && a.at.distanceTo(raider.at) < 125,
+            (a) =>
+                !a.defeated &&
+                a.room == raider.room &&
+                a.at.distanceTo(raider.at) < 125,
           )
           .toList();
       if (nearby.isEmpty) {
-        final target = queen.room >= 0
+        final target = queen.room >= 0 && !queen.defeated
             ? queen
-            : ants.where((a) => a.room >= 0).firstOrNull;
+            : ants.where((a) => !a.defeated && a.room >= 0).firstOrNull;
         if (target != null && target.room != raider.room) {
           raider.path.addAll(route(raider.room, target.room, sites).skip(1));
         } else {
@@ -146,27 +150,27 @@ extension UndergroundBattle on Colony {
       if (age % Colony.hz != 0 || victim.at.distanceTo(raider.at) > 70) {
         continue;
       }
-      final fighters =
-          nearby.where((a) => !stunned(a) && !fought.contains(a)).toList()
-            ..sort((a, b) => b.caste.index.compareTo(a.caste.index));
-      if (fighters.isEmpty) continue;
-      final fighter = fighters.first;
-      fought.add(fighter);
-      fighter.face(raider.at);
-      fighter.biteTick = tick;
-      raider.biteTick = tick;
-      // An army ant or a pair of nestmates can drive a raider off at once.
-      if (fighter.caste == Caste.army ||
-          fighters.length >= 2 ||
-          raider.wounded) {
-        fallen.add(raider);
-      } else {
-        fighter.stunnedUntil = tick + Colony.hz;
-        raider.wounded = true;
-        say('${source.name} attacked underground! Send help or use acid.');
+      // One bite per defender per second, even when several raiders are close.
+      // A direct sword order handles its own bite in _strike.
+      for (final fighter in nearby) {
+        if (stunned(fighter) ||
+            fighter.job?.duty == Duty.strike ||
+            tick - fighter.biteTick < Colony.hz ||
+            fighter.at.distanceTo(raider.at) > 70) {
+          continue;
+        }
+        fighter.face(raider.at);
+        fighter.biteTick = tick;
+        raider.takeDamage(Colony.biteDamage);
+        cue = Cue.hit;
+        if (raider.defeated) break;
       }
-      cue = Cue.hit;
+      if (!raider.defeated && !stunned(victim)) {
+        raider.biteTick = tick;
+        // Leave time to move or spray acid between one-second exchanges.
+        _bitten(victim, stunTicks: Colony.hz ~/ 3);
+      }
     }
-    wave.squad.removeWhere(fallen.contains);
+    wave.squad.removeWhere((a) => a.defeated);
   }
 }

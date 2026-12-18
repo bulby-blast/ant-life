@@ -4,6 +4,7 @@ import '../art/action_picture.dart';
 import '../art/nest_scene.dart';
 import '../game/colony.dart';
 import '../game/nest.dart';
+import '../game/pose.dart';
 import 'controls.dart';
 import 'selection.dart';
 
@@ -209,10 +210,27 @@ class ActionDock extends StatelessWidget {
             color: const Color(0xe8082018),
             borderRadius: BorderRadius.circular(20),
           ),
-          child: Text(
-            _hint(),
-            style: label(width < 720 ? 14 : 16),
-            textAlign: TextAlign.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (ants.firstOrNull case final lead?) ...[
+                const Icon(
+                  Icons.favorite_rounded,
+                  color: Color(0xffff817c),
+                  size: 19,
+                ),
+                const SizedBox(width: 5),
+                Text('${lead.hp}/${lead.maximum}', style: label(16)),
+                const SizedBox(width: 12),
+              ],
+              Flexible(
+                child: Text(
+                  _hint(),
+                  style: label(width < 720 ? 14 : 16),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),
@@ -237,7 +255,7 @@ class ActionDock extends StatelessWidget {
             if (active) ...[
               button(
                 ActionKey.clear,
-                'Deselect ants (Shift)',
+                'Deselect ants (X)',
                 icon: Icons.deselect_rounded,
               ),
               button(
@@ -324,6 +342,9 @@ class ActionDock extends StatelessWidget {
   }
 
   String _hint() {
+    if (selection.ants.firstOrNull case final ant? when ant.defeated) {
+      return 'Resting  •  Back home in ${game.seconds(ant.stunnedUntil)}s';
+    }
     switch (order) {
       case Order.move:
         return 'Tap the surface or an open chamber.';
@@ -352,6 +373,19 @@ class ActionDock extends StatelessWidget {
     if (selection.ants.isEmpty) {
       return 'Tap an ant or use group + to select a team.';
     }
+    if (selection.ants.first.job case final job? when job.digging) {
+      if (job.blasting) return 'Moby Blast  •  Digging down one level!';
+      if (job.scoopsLeft != null) {
+        final count = game.grainsDug(job);
+        return job.waitingForGrain
+            ? '${Scoop.grains} grains tossed  •  $count of ${Colony.chamberGrains} scoops  •  Press Space or tap Tunnel again'
+            : 'Scooping ${Scoop.grains} grains of soil…';
+      }
+      final total = job.duty == Duty.digWall
+          ? Colony.wallGrains
+          : Colony.chamberGrains;
+      return 'Digging  •  ${game.grainsDug(job)} of $total grains tossed';
+    }
     if (game.tick < game.messageUntil) return game.message;
     if (game.invasion case final wave?) {
       return '${game.rivals[wave.source].name} invasion! ${wave.squad.length} raiders • Tap Defend or use acid inside.';
@@ -374,9 +408,12 @@ class ActionDock extends StatelessWidget {
       return '${game.bug!.name}  •  ${game.inReach} of ${game.bug!.kind.minimum} ants in reach';
     }
     if (selection.ants.first.roaming) {
-      return 'Steer to walk. Space digs through dirt or builds a wall in an opening.';
+      return 'Space digs ahead or builds a wall. Shift + Down Arrow blasts down one level.';
     }
     if (game.laid == 0 && selection.ants.any(game.canLayWith)) {
+      if (game.autoLay) {
+        return 'Tap the egg or let your queen rest in a chamber to lay it herself.';
+      }
       return 'Your nest is ready. Select the queen and lay an egg!';
     }
     if (selection.ants.length == 1) {
@@ -389,11 +426,12 @@ class ActionDock extends StatelessWidget {
           Duty.explore => 'Exploring',
           Duty.food => 'Fetching food',
           Duty.water => 'Fetching water',
-          Duty.dig => 'Digging',
+          Duty.dig || Duty.digWall => 'Digging',
           Duty.carry => 'Moving an egg',
           Duty.attack => 'Hunting',
           Duty.strike => 'Attacking',
           Duty.defend => 'Defending the nest',
+          Duty.enter => 'Entering the captured nest',
           Duty.raid => 'Raiding ${game.rivals[job.room].name}',
         };
         return '${ant.caste.name} #${ant.id}  •  $action${job.manual ? "" : "  •  Auto"}';

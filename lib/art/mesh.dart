@@ -3,25 +3,10 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import '../game/nest.dart';
+import '../game/pose.dart';
 import 'camera.dart';
 
-const up = Spot(0, -1);
-const east = Spot(1, 0);
-const north = Spot(0, 0, 1);
-
-/// A local coordinate system for a model. Y increases downwards.
-class Frame {
-  const Frame(
-    this.origin, {
-    this.x = east,
-    this.y = const Spot(0, 1),
-    this.z = north,
-  });
-  final Spot origin, x, y, z;
-  Spot at(double a, double b, double c) => origin + x * a + y * b + z * c;
-  Frame shift(double a, double b, double c) =>
-      Frame(at(a, b, c), x: x, y: y, z: z);
-}
+export '../game/pose.dart' show Frame, east, north, up;
 
 class Vertex {
   const Vertex(this.p, this.color);
@@ -122,6 +107,7 @@ class Mesh {
     int sides = 10,
     double gloss = 40,
     bool segmented = false,
+    int? frontColor,
   }) {
     final bands = segmented ? 20 : sides ~/ 2;
     List<Vertex>? prev;
@@ -130,7 +116,8 @@ class Mesh {
       // Shallow grooves and dark seams between the plates of an abdomen.
       final seam = segmented && j >= 5 && j <= 15 && (j - 5) % 3 == 0;
       final radius = cos(lat) * (seam ? .943 : 1.0);
-      final shade = seam ? tint(color, .67) : color;
+      final plate = frontColor != null && j > bands ~/ 2 ? frontColor : color;
+      final shade = seam ? tint(plate, .67) : plate;
       final ring = <Vertex>[];
       for (var i = 0; i < sides; i++) {
         final angle = i * 2 * pi / sides;
@@ -163,6 +150,7 @@ class Mesh {
     double end,
     int color, {
     int sides = 6,
+    bool cullBack = false,
   }) {
     final axis = (b - a).unit;
     final u = axis.cross(axis.y.abs() > .9 ? east : up).unit;
@@ -174,8 +162,14 @@ class Mesh {
       final top = lit(a + normal * start, normal, color);
       final base = lit(b + normal * end, normal, color);
       if (lastA != null && lastB != null) {
-        tri(lastA, top, base);
-        tri(lastA, base, lastB);
+        if (cullBack) {
+          // Keep the underside of long thin limbs from showing through.
+          _front(lastA, base, top);
+          _front(lastA, lastB, base);
+        } else {
+          tri(lastA, top, base);
+          tri(lastA, base, lastB);
+        }
       }
       lastA = top;
       lastB = base;

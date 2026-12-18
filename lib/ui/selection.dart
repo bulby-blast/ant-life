@@ -2,10 +2,10 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../art/ant_model.dart';
 import '../art/camera.dart';
 import '../game/colony.dart';
 import '../game/nest.dart';
+import '../game/pose.dart';
 
 class Selection {
   Selection(this.game) : ants = {game.queen};
@@ -25,7 +25,7 @@ class Selection {
       camera.screen(ant.at.above(25 * modelScale(ant, game.species)));
 
   Iterable<Ant> _visible(Camera camera) => game.ants.where(
-    (a) => (a.room >= 0) == camera.underground && camera.visible(a.at, 80),
+    (a) => a.underground == camera.underground && camera.visible(a.at, 80),
   );
 
   bool selectAt(Offset tap, Camera camera, {required bool toggle}) {

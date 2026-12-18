@@ -1,6 +1,8 @@
 part of 'colony.dart';
 
 extension Tunnels on Colony {
+  static const levelDepth = 180.0;
+
   // A roaming ant remembers the other end while inside a passage. Its room
   // is always the nearer end, so a new order starts on the correct side.
   int? passage(Ant ant) {
@@ -81,7 +83,7 @@ extension Tunnels on Colony {
     }
   }
 
-  void _toggleWall(int edge) {
+  void _toggleWall(Ant ant, int edge) {
     final joining = rivals
         .where((n) => n.room == edge && n.diggingUntil != null)
         .firstOrNull;
@@ -89,43 +91,119 @@ extension Tunnels on Colony {
       openLink(joining);
       return;
     }
-    if (walls.remove(edge)) {
-      say('Wall dug out! Walk through the tunnel.');
+    if (walls.contains(edge)) {
+      final mid = (center(edge) + center(sites[edge].parent)) * .5;
+      // Keep a blocked route so the ant continues once the wall is gone.
+      if (ant.path.isNotEmpty && max(ant.room, ant.path.first) != edge) {
+        ant.path.clear();
+      }
+      ant.job = Job(Duty.digWall, edge, target: mid);
     } else {
       walls.add(edge);
-      say('Wall built! Face it and press Space or tap Dig wall to reopen.');
+      say('Wall built! Dig out three grains to reopen it.');
     }
     cue = Cue.dig;
   }
 
-  // Space and the tablet button share one action for digging and wall building.
-  void tunnel(Ant ant, {double? heading}) {
+  // Space and Tunnel both take just one scoop. Holding the key never
+  // queues more work. The shovel can still finish an entire chamber.
+  void digStep(Ant ant, {required double heading}) {
+    if (ant.defeated || ant.job?.blasting == true) return;
+    if (ant.job?.digging != true) tunnel(ant, heading: heading);
+    final job = ant.job;
+    if (job == null || job.duty != Duty.dig || job.scoopTick != 0) return;
+    if (job.room < 0) {
+      job.scoopsLeft = 1;
+      return;
+    }
+    if (capacity[job.room] > 0 || sites[job.room].parent != ant.room) return;
+    // Start at the ant's feet, even if it was standing on the chamber rim.
+    final left = Colony.chamberGrains - digging[job.room];
+    if (left <= 0) return;
+    // Other diggers may already have cleared most of this passage. Never
+    // sprint to the far end just because only one scoop is left.
+    final towards = center(job.room) - ant.at;
+    final step = towards.unit * min(45.0, towards.magnitude / left);
+    ant.path.clear();
+    ant.job = Job(Duty.dig, job.room, target: ant.at + step)..scoopsLeft = 1;
+  }
+
+  // One blast clears the rest of a shaft or opens one downhill passage.
+  void mobyBlast(Ant ant, {required double heading}) {
+    if (ant.defeated) return;
+    final current = ant.job;
+    if (current != null && current.digging) {
+      if (!current.waitingForGrain || current.duty != Duty.dig) return;
+      // A partly dug branch is still closed. Aim its far end one level lower.
+      final i = current.room;
+      if (i >= starterSites.length) {
+        final site = sites[i];
+        final depth = center(site.parent).y + levelDepth;
+        if (site.at.y < depth) {
+          sites[i] = Site(Spot(site.at.x, depth, site.at.z), site.parent);
+        }
+      }
+    } else {
+      if (facingTunnel(ant, Spot(cos(heading), 0, sin(heading))) != null) {
+        say('Point at dirt to use Moby Blast.');
+        return;
+      }
+      tunnel(ant, heading: heading, down: true);
+    }
+    final job = ant.job;
+    if (job == null || job.duty != Duty.dig) return;
+    ant.path.clear();
+    job
+      ..blasting = true
+      ..scoopsLeft = 1;
+  }
+
+  void tunnel(Ant ant, {double? heading, bool down = false}) {
+    if (ant.defeated || ant.job?.digging == true) return;
     final angle = heading ?? ant.heading;
     final direction = Spot(cos(angle), 0, sin(angle));
     final edge = facingTunnel(ant, direction);
     if (edge != null) {
-      _toggleWall(edge);
+      _toggleWall(ant, edge);
       return;
     }
-    if (capacity.first == 0) {
-      capacity[0] = 1;
-      digging[0] = 0;
-    }
-    var room = ant.room;
-    if (room < 0) {
-      room = connect(ground(ant.at.x, ant.at.z).above(-150));
-    } else {
-      final tip = center(room) + direction * 285;
-      final depth = max(tip.y, ground(tip.x, tip.z).y + 125);
-      room = connect(Spot(tip.x, depth, tip.z), parent: room);
-    }
-    ant.path.clear();
-    ant.job = null;
-    ant.room = room;
-    ant.at = center(room);
     ant.heading = angle;
-    ant.nextChoice = tick + 3 * Colony.hz;
-    cue = Cue.dig;
-    say('Walk with the joystick or arrows. Space digs or walls off a passage.');
+    if (ant.room < 0) {
+      final start = ground(ant.at.x, ant.at.z);
+      if (start.distanceTo(surface) < 110) {
+        if (capacity.first == 0) {
+          dig(ant, 0);
+        } else {
+          ant.job = null;
+          ant.go(0);
+        }
+      } else {
+        ant.path.clear();
+        ant.job = Job(Duty.dig, -1, target: start.above(-150));
+        cue = Cue.dig;
+      }
+      return;
+    }
+    // Leave enough horizontal space to steer back up the slope.
+    final tip =
+        center(ant.room) + direction * 285 + Spot(0, down ? levelDepth : 0);
+    final depth = max(tip.y, ground(tip.x, tip.z).y + 125);
+    final target = Spot(tip.x, depth, tip.z);
+    // Revisit an unfinished branch without opening it to walkers.
+    for (final i in sites.asMap().keys) {
+      if (center(i).distanceTo(target) >= 115) continue;
+      if (capacity[i] > 0) {
+        ant.job = null;
+        ant.go(i);
+        return;
+      }
+      if (i >= starterSites.length && sites[i].parent == ant.room) {
+        dig(ant, i);
+        return;
+      }
+    }
+    final site = addRoom(target, ant.room);
+    capacity[site] = 0;
+    dig(ant, site);
   }
 }

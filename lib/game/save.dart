@@ -3,7 +3,9 @@ import 'dart:math';
 
 import 'colony.dart';
 import 'encounter.dart';
+import 'health.dart';
 import 'nest.dart';
+import 'pose.dart';
 
 typedef Json = Map<String, dynamic>;
 List<double>? _xyz(Spot? p) => p == null ? null : [p.x, p.y, p.z];
@@ -16,12 +18,27 @@ Spot _point(Object? raw) {
   );
 }
 
+Json _health(Health target) => {
+  if (target.hp != target.maximum) 'hp': target.hp,
+  if (target.acidHits.isNotEmpty) 'acid': target.acidHits,
+  if (target is Ant && target.biteTick >= 0) 'biteTick': target.biteTick,
+};
+
+void _restoreHealth(Health target, Json state) {
+  target.hp = state['hp'] as int? ?? target.maximum;
+  if (state['acid'] case final List<dynamic> hits) {
+    target.acidHits.addAll(hits.cast<int>());
+  }
+  if (target is Ant) target.biteTick = state['biteTick'] as int? ?? -100;
+}
+
 String encodeColony(Colony c) => jsonEncode({
   'name': c.name,
   'species': c.species.name,
   'seed': c.seed,
   'tick': c.tick,
   'laid': c.laid,
+  'autoLay': c.autoLay,
   'nextQueen': c.nextQueen,
   'extensions': [
     for (final site in c.sites.skip(starterSites.length))
@@ -40,9 +57,16 @@ String encodeColony(Colony c) => jsonEncode({
           'dug': (nest.tunnels.length - 2) * Rival.digTime + nest.progress,
           'bite': nest.biteReady,
           'alert': nest.alert,
+          if (nest.acidHits.isNotEmpty) 'acid': nest.acidHits,
           'guards': [
             for (final guard in nest.defenders)
-              [_xyz(guard.at), guard.heading, guard.stride, guard.stunnedUntil],
+              [
+                _xyz(guard.at),
+                guard.heading,
+                guard.stride,
+                guard.stunnedUntil,
+                _health(guard),
+              ],
           ],
         },
   ],
@@ -59,7 +83,7 @@ String encodeColony(Colony c) => jsonEncode({
       'start': wave.start,
       'squad': [
         for (final a in wave.squad)
-          [a.id, a.room, _xyz(a.at), a.heading, a.stride, a.path, a.wounded],
+          [a.id, a.room, _xyz(a.at), a.heading, a.stride, a.path, _health(a)],
       ],
     },
   'venom': c.venomReady,
@@ -67,7 +91,10 @@ String encodeColony(Colony c) => jsonEncode({
   'next': c.nextVisitor,
   'visits': c.visits,
   'capacity': c.capacity,
-  'digging': c.digging,
+  'grains': c.digging,
+  'soil': [
+    for (final g in c.soil) [_xyz(g.start), _xyz(g.end), g.thrown, g.size],
+  ],
   'food': c.food,
   'water': c.water,
   'openedPods': [
@@ -77,14 +104,17 @@ String encodeColony(Colony c) => jsonEncode({
     for (final a in c.ants)
       {
         'id': a.id,
+        ..._health(a),
         if (a.royal) 'royal': true,
         if (a.eggReadyAt > c.tick) 'eggReadyAt': a.eggReadyAt,
+        if (a.idleEggTicks > 0) 'idleEggTicks': a.idleEggTicks,
         'room': a.room,
         'at': _xyz(a.at),
         'path': a.path,
         'heading': a.heading,
         'stride': a.stride,
         'stun': a.stunnedUntil,
+        if (c.tick - a.sprayTick < Spray.duration) 'spray': a.sprayTick,
         'choice': a.nextChoice,
         if (a.job case final job?)
           'work': {
@@ -95,6 +125,10 @@ String encodeColony(Colony c) => jsonEncode({
             if (job.foeId != null) 'foe': job.foeId,
             'loaded': job.loaded,
             'until': job.until,
+            if (job.digging) 'scoop': job.scoopTick,
+            if (job.scoopsLeft != null) 'scoopsLeft': job.scoopsLeft,
+            if (job.blasting) 'blasting': true,
+            if (job.grains > 0) 'grains': job.grains,
             'manual': job.manual,
           },
       },
@@ -109,7 +143,7 @@ String encodeColony(Colony c) => jsonEncode({
       'z': b.z,
       'right': b.fromRight,
       'age': b.age,
-      'hp': b.hp,
+      ..._health(b),
     },
   'shots': [
     for (final s in c.shots) [_xyz(s.start), _xyz(s.target), s.age],
@@ -126,6 +160,7 @@ Colony decodeColony(String data) {
   final c = Colony(d['name'] as String, species, d['seed'] as int)
     ..tick = d['tick'] as int
     ..laid = d['laid'] as int
+    ..autoLay = d['autoLay'] as bool? ?? true
     ..venomReady = d['venom'] as int
     ..victories = d['wins'] as int
     ..nextVisitor = d['next'] as int
@@ -157,6 +192,9 @@ Colony decodeColony(String data) {
       nest.excavate(defense['dug'] as int);
       nest.biteReady = defense['bite'] as int;
       nest.alert = defense['alert'] as bool;
+      if (defense['acid'] case final List<dynamic> hits) {
+        nest.acidHits.addAll(hits.cast<int>());
+      }
       final guards = (defense['guards'] as List<dynamic>).cast<List<dynamic>>();
       for (final (j, state) in guards.indexed) {
         nest.defenders[j]
@@ -164,6 +202,9 @@ Colony decodeColony(String data) {
           ..heading = (state[1] as num).toDouble()
           ..stride = (state[2] as num).toDouble()
           ..stunnedUntil = state[3] as int;
+        if (state.length > 4) {
+          _restoreHealth(nest.defenders[j], state[4] as Json);
+        }
       }
     }
   }
@@ -190,15 +231,19 @@ Colony decodeColony(String data) {
       data['start'] as int,
     );
     for (final a in (data['squad'] as List<dynamic>).cast<List<dynamic>>()) {
-      wave.squad.add(
-        Invader(a[0] as int, c.sites)
-          ..room = a[1] as int
-          ..at = _point(a[2])
-          ..heading = (a[3] as num).toDouble()
-          ..stride = (a[4] as num).toDouble()
-          ..path.addAll((a[5] as List<dynamic>).cast<int>())
-          ..wounded = a[6] as bool,
-      );
+      final raider = Invader(a[0] as int, c.sites)
+        ..room = a[1] as int
+        ..at = _point(a[2])
+        ..heading = (a[3] as num).toDouble()
+        ..stride = (a[4] as num).toDouble()
+        ..path.addAll((a[5] as List<dynamic>).cast<int>());
+      if (a[6] case final Json health) {
+        _restoreHealth(raider, health);
+      } else if (a[6] == true) {
+        // Older raids recorded just whether the raider had been bitten.
+        raider.takeDamage(Colony.biteDamage);
+      }
+      wave.squad.add(raider);
     }
     c.invasion = wave;
   }
@@ -209,8 +254,26 @@ Colony decodeColony(String data) {
       if (pod case [final int x, final int z]) c.openedPods.add((x, z));
     }
   }
-  if (d['digging'] case final List<dynamic> progress) {
+  if (d['grains'] case final List<dynamic> progress) {
     c.digging.setAll(0, progress.cast<int>());
+  } else if (d['digging'] case final List<dynamic> old) {
+    // The previous two-second dig counted 60 ticks per room.
+    c.digging.setAll(
+      0,
+      old.cast<int>().map((n) => n * Colony.chamberGrains ~/ 60),
+    );
+  }
+  if (d['soil'] case final List<dynamic> soil) {
+    for (final g in soil.cast<List<dynamic>>()) {
+      c.soil.add(
+        SoilGrain(
+          _point(g[0]),
+          _point(g[1]),
+          g[2] as int,
+          (g[3] as num).toDouble(),
+        ),
+      );
+    }
   }
   for (final row in (d['eggs'] as List<dynamic>).cast<List<dynamic>>()) {
     // Keep the original deadline for eggs laid before the timing change.
@@ -236,8 +299,11 @@ Colony decodeColony(String data) {
               (a['right'] == false ? pi : 0)
           ..stride = (a['stride'] as num?)?.toDouble() ?? 0
           ..eggReadyAt = a['eggReadyAt'] as int? ?? 0
+          ..idleEggTicks = a['idleEggTicks'] as int? ?? 0
+          ..sprayTick = a['spray'] as int? ?? -100
           ..stunnedUntil = a['stun'] as int? ?? 0
           ..nextChoice = a['choice'] as int? ?? 0;
+    _restoreHealth(ant, a);
     ant.path.addAll((a['path'] as List<dynamic>).cast<int>());
     if (!a.containsKey('heading')) {
       ant.at = ant.room < 0 ? ground(ant.at.x) : c.center(ant.room);
@@ -258,20 +324,22 @@ Colony decodeColony(String data) {
               manual: job['manual'] as bool,
             )
             ..loaded = job['loaded'] as bool
-            ..until = job['until'] as int;
+            ..until = job['until'] as int
+            ..scoopTick = job['scoop'] as int? ?? 0
+            ..scoopsLeft = job['scoopsLeft'] as int?
+            ..blasting = job['blasting'] == true
+            ..grains = job['grains'] as int? ?? 0;
     }
     c.ants.add(ant);
   }
   if (d['visitor'] case final Json v) {
-    c.bug =
-        Visitor(
-            Insect.values.byName(v['kind'] as String),
-            v['right'] as bool,
-            origin: (v['origin'] as num?)?.toDouble() ?? surface.x,
-            z: (v['z'] as num?)?.toDouble() ?? 0,
-          )
-          ..age = v['age'] as int
-          ..hp = v['hp'] as int;
+    c.bug = Visitor(
+      Insect.values.byName(v['kind'] as String),
+      v['right'] as bool,
+      origin: (v['origin'] as num?)?.toDouble() ?? surface.x,
+      z: (v['z'] as num?)?.toDouble() ?? 0,
+    )..age = v['age'] as int;
+    _restoreHealth(c.bug!, v);
   }
   if (d['shots'] case final List<dynamic> shots) {
     for (final s in shots.cast<List<dynamic>>()) {

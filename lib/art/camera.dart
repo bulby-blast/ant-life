@@ -12,17 +12,18 @@ class Camera {
     this.pitch,
     this.distance, {
     this.underground = false,
+    this.focalScale = 1,
   });
   final Size size;
   final Spot focus;
-  final double yaw, pitch, distance;
+  final double yaw, pitch, distance, focalScale;
   final bool underground;
   late final right = Spot(cos(yaw), 0, -sin(yaw));
   late final ahead = Spot(sin(yaw), 0, cos(yaw));
   late final forward = ahead * cos(pitch) + const Spot(0, 1) * sin(pitch);
   late final down = const Spot(0, 1) * cos(pitch) - ahead * sin(pitch);
   late final eye = focus - forward * distance;
-  late final focal = min(size.height * 1.13, size.width * .89);
+  late final focal = min(size.height * 1.13, size.width * .89) * focalScale;
   late final center = Offset(
     size.width * .5,
     size.height * (underground ? .47 : .51),

@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import '../game/colony.dart';
 import '../game/nest.dart';
+import '../game/pose.dart';
 import 'ant_model.dart';
 import 'mesh.dart';
 
@@ -89,19 +90,6 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
         mesh.tri(r, q, t);
       }
     }
-    if (game.capacity[i] == 0) {
-      for (var k = 0; k < 8; k++) {
-        final a = k * 2.4;
-        final p =
-            end +
-            Spot(
-              21 * cos(a),
-              -((game.tick + 7 * k) % 25).toDouble(),
-              21 * sin(a),
-            );
-        mesh.oval(Frame(p), 4, 4, 4, 0xffffb953, sides: 6);
-      }
-    }
   }
   mesh.flush(canvas);
   for (final (i, room) in game.sites.indexed) {
@@ -138,13 +126,54 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
     }
   }
   mesh.flush(canvas);
+  // The cutaway reveals the bottom of the shaft as the digger descends.
+  for (final ant in game.ants) {
+    if (ant.room < 0 && ant.scooping && mesh.camera.visible(ant.at, 170)) {
+      _shaft(mesh, ant.at, game.seed);
+    }
+  }
+  mesh.flush(canvas);
+  // A bank of loose, matte grains surrounds the one between the jaws.
+  for (final ant in game.ants) {
+    if (!ant.scooping || !mesh.camera.visible(ant.at, 140)) continue;
+    final job = ant.job!;
+    final scale = modelScale(ant, game.species);
+    final body = bodyFrame(ant.at, ant.heading, false);
+    final patch = const Scoop(0).grain(
+      body,
+      scale,
+      ant.caste == Caste.army || game.species == Species.bull,
+    );
+    mesh.disc(patch.above(-4 * scale), 29 * scale, 0x882f170d, sides: 16);
+    final seed = Random(game.seed + job.room * 31);
+    for (var i = 0; i < 24; i++) {
+      final angle = i * 2.4;
+      final radius = (8 + seed.nextDouble() * 20) * scale;
+      final size = (1.7 + seed.nextDouble() * 3.2) * scale;
+      final at =
+          patch +
+          body.x * (cos(angle) * radius + 6 * scale) +
+          body.z * (sin(angle) * radius);
+      soilParticle(
+        mesh,
+        at.above(size - 4 * scale),
+        size,
+        color: [0xffa96139, 0xffce8247, 0xff84432e, 0xffeca85a][i % 4],
+      );
+    }
+  }
+  mesh.flush(canvas);
   // Keep a wall visible even when a short tunnel passes under a chamber rim.
   for (final i in game.walls) {
     final start = game.center(game.sites[i].parent);
     final axis = game.center(i) - start;
     final side = axis.cross(up).unit;
     final mid = start + axis * .5;
-    for (var row = 0; row < 3; row++) {
+    final digger = game.ants
+        .where((a) => a.job?.duty == Duty.digWall && a.job?.room == i)
+        .firstOrNull;
+    final rows = Colony.wallGrains - (digger?.job?.grains ?? 0);
+    for (var row = 0; row < rows; row++) {
       for (var col = -1; col <= 1; col++) {
         final brick = mid + side * (col * 26.0) + up * (8 + row * 19.0);
         mesh.oval(
@@ -159,6 +188,41 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
     }
   }
   mesh.flush(canvas);
+}
+
+// Keep irregular layers and stones fixed around the opening as it deepens.
+void _shaft(Mesh mesh, Spot center, int seed) {
+  final rng = Random(seed);
+  final floor = mesh.vertex(center, 0xffb56b39);
+  const sides = 48;
+  final rim = <Vertex>[];
+  final lip = <Vertex>[];
+  for (var i = 0; i < sides; i++) {
+    final a = i * 2 * pi / sides;
+    final ray = Spot(cos(a), 0, sin(a));
+    final edge = center + ray * (112 + rng.nextDouble() * 14);
+    rim.add(mesh.vertex(edge, i.isEven ? 0xff71361f : 0xff66301f));
+    final outer = edge + ray * 23 + up * (13 + rng.nextDouble() * 10);
+    lip.add(mesh.vertex(outer, i.isEven ? 0xffb46338 : 0xffcd8041));
+    soilParticle(
+      mesh,
+      outer,
+      7 + rng.nextDouble() * 6,
+      color: i % 3 == 0 ? 0xff81412a : 0xffae5c32,
+    );
+    for (var j = 0; j < 3; j++) {
+      final radius = sqrt(rng.nextDouble()) * 123;
+      final size = .7 + rng.nextDouble() * (radius > 90 ? 4 : 1.7);
+      final p = center + ray * radius;
+      soilParticle(mesh, p, size, color: j.isEven ? 0xff7d4026 : 0xffc78246);
+    }
+  }
+  for (var i = 0; i < sides; i++) {
+    final next = (i + 1) % sides;
+    mesh.tri(floor, rim[i], rim[next]);
+    mesh.tri(rim[i], lip[i], rim[next]);
+    mesh.tri(lip[i], lip[next], rim[next]);
+  }
 }
 
 // Scatter small stones and branching roots in the soil behind the cutaway.
@@ -311,11 +375,19 @@ void _enemyTunnels(Mesh mesh, Canvas canvas, Rival rival, int tick) {
     Species.bull,
     .58,
     rival.progress * 1.5,
+    walking: false,
+    scoop: Scoop(rival.progress % Scoop.duration),
+    time: tick / 9,
   );
-  for (var j = 0; j < 7; j++) {
-    final angle = heading + sin(j * 2.4) * .6;
-    final lift = (rival.progress + j * 5) % 28;
-    final speck = tip + Spot(43 * cos(angle), -16.0 - lift, 43 * sin(angle));
-    mesh.oval(Frame(speck), 4, 4, 4, 0xffed9357, sides: 6);
+  final age = rival.progress % Scoop.duration;
+  if (age >= Scoop.release) {
+    final body = bodyFrame(tip.above(19), heading, false);
+    final grain = SoilGrain(
+      const Scoop(Scoop.release).grain(body, .58, true),
+      body.at(-19, -2, 36),
+      Scoop.release,
+      2.9,
+    );
+    soilParticle(mesh, grain.at(age), grain.size);
   }
 }

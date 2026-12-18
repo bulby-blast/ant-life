@@ -41,6 +41,14 @@ class PausePanel extends StatelessWidget {
       icon: Icons.play_arrow_rounded,
     ),
     const SizedBox(height: 14),
+    StatefulBuilder(
+      builder: (context, update) => GameButton(
+        game.autoLay ? 'Auto eggs on' : 'Auto eggs off',
+        () => update(() => game.autoLay = !game.autoLay),
+        icon: game.autoLay ? Icons.check_circle_rounded : Icons.circle_outlined,
+      ),
+    ),
+    const SizedBox(height: 14),
     GameButton(
       'How to play',
       () => guide(context),

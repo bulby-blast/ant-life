@@ -3,6 +3,8 @@ import 'package:ant_life/game/nest.dart';
 import 'package:ant_life/game/save.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures.dart';
+
 void main() {
   late Colony game;
   late Rival nest;
@@ -16,6 +18,76 @@ void main() {
   setUp(() {
     game = Colony('Meadow', Species.bull, 16)..nextVisitor = 100000;
     nest = game.rivals.first;
+  });
+
+  test('A worker bites only the nearest guard and resumes walking', () {
+    final worker = Ant(1, -1, network: game.sites)..at = nest.at;
+    game.ants.add(worker);
+    final far = nest.defenders.first;
+    final near = nest.defenders.last;
+    far.at = ground(nest.at.x + 55, nest.at.z);
+    near.at = ground(nest.at.x, nest.at.z + 40);
+    nest.biteReady = 999;
+    game.move([worker], surface, explore: true);
+    final order = worker.job;
+    game.advance(const Duration(milliseconds: 100));
+    expect(near.hp, 6);
+    expect(far.hp, 10);
+    expect(worker.heading, closeTo(1.57, .01));
+    expect(worker.at, nest.at);
+    expect(worker.hp, 10);
+    game.advance(const Duration(milliseconds: 400));
+    expect(
+      worker.at.distanceTo(surface),
+      lessThan(nest.at.distanceTo(surface)),
+    );
+    expect(worker.job, same(order));
+    expect(nest.hp, nest.strength);
+  });
+
+  test('Automatic bites stay one second apart across a save', () {
+    approach(100);
+    nest.biteReady = 999;
+    nest.defenders.last.stunnedUntil = 999;
+    final guard = nest.defenders.first;
+    game.advance(const Duration(milliseconds: 500));
+    expect(guard.hp, 6);
+    final copy = decodeColony(encodeColony(game));
+    for (final colony in [game, copy]) {
+      final target = colony.rivals.first.defenders.first;
+      colony.advance(const Duration(milliseconds: 500));
+      expect(target.hp, 6);
+      colony.advance(const Duration(milliseconds: 34));
+      expect(target.hp, 2);
+      colony.advance(const Duration(seconds: 1));
+      expect(target.defeated, isTrue);
+      expect(colony.stunned(target), isTrue);
+    }
+    expect(encodeColony(copy), encodeColony(game));
+  });
+
+  test('Guards approaching from the same side spread out to bite', () {
+    approach(150);
+    final first = nest.defenders.first;
+    final second = nest.defenders.last;
+    wait(2);
+    expect(first.at.distanceTo(second.at), greaterThan(35));
+    for (final guard in nest.defenders) {
+      expect(guard.at.distanceTo(game.queen.at), inInclusiveRange(95, 106));
+    }
+  });
+
+  test('Only an active surface ant can bite a nearby guard', () {
+    final guard = nest.defenders.first;
+    approach(80);
+    nest.biteReady = 999;
+    game.queen.stunnedUntil = 8;
+    game.ants.add(Ant(1, 0, network: game.sites)..at = guard.at);
+    game.advance(const Duration(milliseconds: 200));
+    expect(guard.hp, 10);
+    game.advance(const Duration(milliseconds: 100));
+    expect(guard.hp, 6);
+    expect(game.ants.last.biteTick, isNegative);
   });
 
   test(
@@ -49,7 +121,7 @@ void main() {
   );
 
   test('Guards notice a worker but cannot bite through the ground', () {
-    game.tunnel(game.queen);
+    startInNest(game);
     final room = game.addRoom(nest.at.above(-350), 0);
     game.queen
       ..room = room
@@ -94,6 +166,8 @@ void main() {
       game.shoot([game.queen], nest.at);
       wait(1);
     }
+    // The last two points come from the next acid pulses.
+    wait(1);
     expect(nest.captured, isTrue);
     expect(nest.defenders, isEmpty);
     expect(game.ants, containsAll(guards));
@@ -141,7 +215,7 @@ void main() {
     wait(1);
     final guard = nest.defenders.first;
     game.shoot([Ant(1, -1)], guard.at);
-    game.advance(const Duration(milliseconds: 450));
+    game.advance(const Duration(milliseconds: 550));
     expect(game.stunned(guard), isTrue);
     final copy = decodeColony(encodeColony(game));
     expect(copy.rivals.first.alert, isTrue);

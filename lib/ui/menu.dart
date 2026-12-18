@@ -5,11 +5,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../art/pollen.dart';
 import '../game/colony.dart';
+import '../game/weaver.dart';
 import '../services/device.dart';
 import '../services/install.dart';
 import 'choose_queen.dart';
 import 'controls.dart';
 import 'play.dart';
+import 'queen_cover.dart';
+import 'weaver_play.dart';
 
 class Menu extends StatefulWidget {
   const Menu({required this.device, super.key});
@@ -73,10 +76,13 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
         resume ??
         await showDialog<Colony>(
           context: context,
-          builder: (_) => ChooseQueen(replace: device.saved != null),
+          builder: (_) => ChooseQueen(
+            replace: device.saved != null,
+            favourite: device.favourite,
+          ),
         );
     if (colony == null || !mounted) return;
-    unawaited(device.save(colony));
+    unawaited(device.enterColony(colony));
     unawaited(device.play('hatch'));
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -86,13 +92,35 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
     if (mounted) setState(() {});
   }
 
+  Future<void> startWeaver() async {
+    unawaited(device.play());
+    final nest = device.weaver ?? WeaverNest();
+    unawaited(device.enterWeaver(nest));
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WeaverPlay(nest: nest, device: device),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final portrait = size.width < size.height * .95;
+    final last = device.lastSpecies;
+    final stacked = portrait && last != null;
+    final diameter = portrait
+        ? min(size.width * .76, size.height * .36)
+        : min(size.width * .43, size.height * .72);
     final width = min(
       size.width * (portrait ? .86 : .42),
-      size.height * (portrait ? .65 : .86),
+      size.height *
+          (stacked
+              ? .41
+              : portrait
+              ? .65
+              : .86),
     );
     final h = (width * .124).clamp(46.0, 72.0);
     final space = (width * .038).clamp(12.0, 24.0);
@@ -101,11 +129,27 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          Image.asset(
-            'assets/forest.png',
-            fit: BoxFit.cover,
-            alignment: portrait ? const Alignment(.65, -.7) : Alignment.center,
-          ),
+          if (last != null)
+            // Only use the forest half when the saved queen takes centre stage.
+            FittedBox(
+              fit: BoxFit.cover,
+              clipBehavior: Clip.hardEdge,
+              child: ClipRect(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: .5,
+                  child: Image.asset('assets/forest.png'),
+                ),
+              ),
+            )
+          else
+            Image.asset(
+              'assets/forest.png',
+              fit: BoxFit.cover,
+              alignment: portrait
+                  ? const Alignment(.65, -.7)
+                  : Alignment.center,
+            ),
           if (portrait)
             const DecoratedBox(
               decoration: BoxDecoration(
@@ -122,70 +166,106 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
           SafeArea(
             child: Stack(
               children: [
-                Align(
-                  alignment: portrait
-                      ? const Alignment(0, .86)
-                      : const Alignment(-.78, -.08),
-                  child: SizedBox(
-                    width: width,
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TweenAnimationBuilder<double>(
-                            tween: Tween(begin: 0, end: 1),
-                            curve: Curves.easeOutBack,
-                            duration: const Duration(milliseconds: 950),
-                            child: Image.asset(
-                              'assets/title.png',
-                              width: width,
-                              height: width * .50,
+                if (last != null)
+                  Positioned(
+                    top: portrait ? 78 : max(76, (size.height - diameter) * .5),
+                    left: portrait
+                        ? (size.width - diameter) / 2
+                        : size.width * .735 - diameter / 2,
+                    width: diameter,
+                    height: diameter,
+                    child: QueenCover(
+                      species: last,
+                      name: device.resume2D ? null : saved?.name,
+                      onPlay: () {
+                        if (splash) skip();
+                        if (device.resume2D) {
+                          startWeaver();
+                        } else {
+                          start(saved);
+                        }
+                      },
+                    ),
+                  ),
+                Positioned.fill(
+                  top: stacked ? diameter + 78 : 0,
+                  child: Align(
+                    alignment: stacked
+                        ? Alignment.center
+                        : portrait
+                        ? const Alignment(0, .86)
+                        : const Alignment(-.78, -.08),
+                    child: SizedBox(
+                      width: width,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TweenAnimationBuilder<double>(
+                              tween: Tween(begin: 0, end: 1),
+                              curve: Curves.easeOutBack,
+                              duration: const Duration(milliseconds: 950),
+                              child: Image.asset(
+                                'assets/title.png',
+                                width: width,
+                                height: width * .50,
+                              ),
+                              builder: (_, value, child) =>
+                                  Transform.scale(scale: value, child: child),
                             ),
-                            builder: (_, value, child) =>
-                                Transform.scale(scale: value, child: child),
-                          ),
-                          SizedBox(height: space * .7),
-                          if (splash) ...[
-                            SizedBox(height: h * .55),
-                            GameButton(
-                              'Continue',
-                              skip,
-                              icon: Icons.fast_forward_rounded,
-                              width: width * .61,
-                              height: h * .9,
-                              primary: true,
-                            ),
-                            SizedBox(height: h * .55),
-                          ] else ...[
-                            GameButton(
-                              saved == null ? 'Play' : 'Continue',
-                              () => start(saved),
-                              icon: Icons.play_arrow_rounded,
-                              primary: true,
-                              width: width * .63,
-                              height: h,
-                            ),
-                            SizedBox(height: space),
-                            if (saved != null) ...[
+                            SizedBox(height: space * .7),
+                            if (splash) ...[
+                              SizedBox(height: h * .55),
                               GameButton(
-                                'New colony',
-                                start,
-                                icon: Icons.add_rounded,
+                                'Continue',
+                                skip,
+                                icon: Icons.fast_forward_rounded,
+                                width: width * .61,
+                                height: h * .9,
+                                primary: true,
+                              ),
+                              SizedBox(height: h * .55),
+                            ] else ...[
+                              GameButton(
+                                device.weaver == null
+                                    ? 'Play 2D'
+                                    : 'Continue 2D',
+                                startWeaver,
+                                icon: Icons.play_arrow_rounded,
+                                primary: true,
+                                width: width * .63,
+                                height: h,
+                              ),
+                              SizedBox(height: space),
+                              GameButton(
+                                saved == null ? 'Play 3D' : 'Continue 3D',
+                                () => start(saved),
+                                icon: Icons.view_in_ar_rounded,
                                 width: width * .63,
                                 height: h * .84,
                               ),
                               SizedBox(height: space),
+                              if (saved != null) ...[
+                                GameButton(
+                                  'New 3D colony',
+                                  start,
+                                  icon: Icons.add_rounded,
+                                  width: width * .63,
+                                  height: h * .84,
+                                ),
+                                SizedBox(height: space),
+                              ],
+                              GameButton(
+                                'How to play',
+                                () => guide(context),
+                                icon: Icons.menu_book_rounded,
+                                width: width * .63,
+                                height: h * .84,
+                              ),
                             ],
-                            GameButton(
-                              'How to play',
-                              () => guide(context),
-                              icon: Icons.menu_book_rounded,
-                              width: width * .63,
-                              height: h * .84,
-                            ),
+                            const SizedBox(height: 12),
                           ],
-                          const SizedBox(height: 12),
-                        ],
+                        ),
                       ),
                     ),
                   ),

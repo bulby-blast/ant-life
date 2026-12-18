@@ -35,7 +35,7 @@ extension Battle on Colony {
     if (id > 0) return invasion?.squad.where((a) => a.id == id).firstOrNull;
     for (final nest in rivals) {
       for (final guard in nest.defenders) {
-        if (guard.id == id) return guard;
+        if (guard.id == id && !guard.defeated) return guard;
       }
     }
     return null;
@@ -62,7 +62,8 @@ extension Battle on Colony {
     }
     final point = foe?.at ?? job.target!;
     final dist = ant.at.distanceTo(point);
-    if (dist > 59) {
+    final reach = foe != null && foe is! Invader ? _guardReach(ant) : 59.0;
+    if (dist > reach) {
       if (ant.room < 0) {
         ant.walk(point, 8);
       } else {
@@ -74,15 +75,18 @@ extension Battle on Colony {
     ant.biteTick = tick;
     cue = Cue.hit;
     if (foe is Invader) {
-      invasion?.squad.remove(foe);
-      say('Raider driven off!');
+      foe.takeDamage(Colony.biteDamage);
+      if (foe.defeated) {
+        invasion?.squad.remove(foe);
+        say('Raider driven off!');
+      }
     } else if (foe != null) {
-      foe.stunnedUntil = tick + 3 * Colony.hz;
-      say('Guard stunned for three seconds!');
+      _hurtGuard(foe, Colony.biteDamage, stun: 3);
+      say(foe.defeated ? 'Guard defeated!' : 'Guard bitten! −4 lives');
     } else {
       _burstPod(point);
     }
-    job.until = tick + 12;
+    job.until = tick + biteDuration;
   }
 
   void shoot(Iterable<Ant> team, Spot target) {
@@ -91,32 +95,98 @@ extension Battle on Colony {
     for (final ant in team) {
       if (stunned(ant)) continue;
       ant.face(target);
-      shots.add(Shot(ant.at - const Spot(0, 22), target));
+      ant.sprayTick = tick;
+      final body = bodyFrame(ant.at, ant.heading, !ant.underground);
+      final scale = modelScale(ant, species);
+      final queen = ant.caste == Caste.queen;
+      const spray = Spray(Spray.release);
+      final tail = spray.abdomen(body, scale, queen, 0);
+      shots.add(
+        Shot(spray.nozzle(tail, scale, queen), target)..age = -Spray.release,
+      );
     }
     if (shots.length == before) {
       say('Your ants are dizzy! Try again in a second.');
       return;
     }
     venomReady = tick + Colony.hz;
+  }
+
+  void _hurtGuard(Ant guard, int damage, {int stun = 0}) {
+    if (guard.defeated) return;
+    guard.takeDamage(damage);
+    if (guard.defeated) {
+      guard.stunnedUntil = tick + Colony.restDelay;
+    } else if (stun > 0) {
+      guard.stunnedUntil = max(guard.stunnedUntil, tick + stun * Colony.hz);
+    }
+  }
+
+  void _bitten(Ant ant, {int stunTicks = Colony.hz}) {
+    ant.takeDamage(Colony.biteDamage);
+    if (ant.defeated) {
+      ant.job = null;
+      ant.path.clear();
+      ant.stunnedUntil = tick + Colony.restDelay;
+      say('Your ${ant.caste.name} needs a rest. Back home in 10 seconds!');
+    } else {
+      ant.stunnedUntil = tick + stunTicks;
+      say('Bite! −4 lives', duration: 1);
+    }
     cue = Cue.hit;
   }
 
   void _splash(Spot point) {
     if (point.y > ground(point.x, point.z).y + 50) {
-      invasion?.squad.removeWhere((a) => a.at.distanceTo(point) < 105);
+      final wave = invasion;
+      if (wave == null) return;
+      for (final raider in wave.squad) {
+        if (raider.at.distanceTo(point) >= 105) continue;
+        raider.acidHits.add(tick);
+        raider.takeDamage(1);
+      }
+      wave.squad.removeWhere((a) => a.defeated);
       return;
     }
     for (final nest in rivals) {
+      if (nest.captured) continue;
       for (final guard in nest.defenders) {
-        if (point.distanceTo(guard.at.above(18)) < 68) {
-          guard.stunnedUntil = tick + 2 * Colony.hz;
+        if (!guard.defeated && point.distanceTo(guard.at.above(18)) < 68) {
+          guard.acidHits.add(tick);
+          _hurtGuard(guard, 1, stun: 2);
         }
       }
-      if (point.distanceTo(nest.at.above(42)) <= 108) _damageNest(nest, 3);
+      if (point.distanceTo(nest.at.above(42)) <= 108) {
+        nest.acidHits.add(tick);
+        _damageNest(nest, 1);
+      }
     }
     _burstPod(point);
-    if (bug != null && point.distanceTo(bug!.at - const Spot(0, 22)) <= 84) {
-      _damage(3);
+    final enemy = bug;
+    if (enemy != null && point.distanceTo(enemy.at.above(22)) <= 84) {
+      enemy.acidHits.add(tick);
+      _damage(1);
+    }
+  }
+
+  void _acidPulses() {
+    final damage = bug?.acidDamage(tick, Colony.hz) ?? 0;
+    if (damage > 0) _damage(damage);
+    final wave = invasion;
+    if (wave != null) {
+      for (final raider in wave.squad) {
+        raider.takeDamage(raider.acidDamage(tick, Colony.hz));
+      }
+      wave.squad.removeWhere((a) => a.defeated);
+    }
+    for (final nest in rivals) {
+      if (nest.captured) continue;
+      for (final guard in nest.defenders) {
+        final amount = guard.acidDamage(tick, Colony.hz);
+        if (amount > 0) _hurtGuard(guard, amount);
+      }
+      final amount = nest.acidDamage(tick, Colony.hz);
+      if (amount > 0) _damageNest(nest, amount);
     }
   }
 
@@ -149,31 +219,31 @@ extension Battle on Colony {
     }
     final enemy = bug;
     if (enemy != null && ++enemy.age >= 780) _depart();
+    _acidPulses();
     for (final shot in shots) {
-      if (++shot.age == Shot.flight) _splash(shot.target);
+      if (++shot.age == 0) cue = Cue.hit;
+      if (shot.age == Shot.flight) _splash(shot.target);
     }
     shots.removeWhere((s) => s.age >= Shot.flight + Shot.splash);
     if (bug == null || enemy == null || tick % Colony.hz != 0) return;
     final nearby = ants.where((a) => _near(a, enemy)).toList();
     final fighters = nearby.where((a) => a.fighting).toList();
-    for (final ant in fighters) {
-      ant.biteTick = tick;
-    }
     if (fighters.length >= enemy.kind.minimum) {
-      _damage(fighters.fold(0, (n, a) => n + (a.caste == Caste.army ? 3 : 1)));
+      for (final ant in fighters) {
+        ant.biteTick = tick;
+      }
+      _damage(fighters.length * Colony.biteDamage);
     } else if (enemy.kind.hostile &&
         nearby.isNotEmpty &&
         tick % (Colony.hz * 3) == 0) {
-      final victim = nearby.first;
-      victim.stunnedUntil = tick + Colony.hz;
-      say('A bite! Your ant is dizzy for a second.');
+      _bitten(nearby.first);
     }
   }
 
   void _damage(int damage) {
     final enemy = bug!;
     flash = tick;
-    enemy.hp -= damage;
+    enemy.takeDamage(damage);
     if (enemy.hp <= 0) {
       victories++;
       food += enemy.kind.food;

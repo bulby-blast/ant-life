@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'health.dart';
+
 /// World coordinates. X runs east, Z runs north, and Y increases underground.
 class Spot {
   const Spot(this.x, this.y, [this.z = 0]);
@@ -81,17 +83,59 @@ List<int> route(int from, int to, [List<Site> sites = starterSites]) {
   return [...up, ...down.reversed.skip(1)];
 }
 
-enum Caste { queen, worker, army }
+enum Caste {
+  queen(30),
+  worker(10),
+  army(20);
+
+  const Caste(this.lives);
+  final int lives;
+}
 
 enum Species {
-  weaver('Green weaver', 'Golden body, leaf-green abdomen', 1),
-  bull('Bull ant', 'Big eyes and long jaws', 1.27),
-  house('House ant', 'Tiny, glossy and dark brown', .69);
+  weaver(
+    'Green weaver',
+    'Oecophylla smaragdina',
+    'Golden body, leaf-green abdomen',
+    1,
+    ['green tree ant', 'green weaver ant', 'weaver ant', 'asian weaver ant'],
+  ),
+  bull('Bull ant', 'Myrmecia gulosa', 'Big eyes and long jaws', 1.27, [
+    'red bull ant',
+    'giant bull ant',
+    'giant red bull ant',
+    'bulldog ant',
+  ]),
+  house('House ant', 'Tapinoma sessile', 'Tiny, glossy and dark brown', .69, [
+    'odorous house ant',
+  ]);
 
-  const Species(this.title, this.description, this.scale);
+  const Species(
+    this.title,
+    this.scientificName,
+    this.description,
+    this.scale,
+    this.aliases,
+  );
   final String title;
+  final String scientificName;
   final String description;
   final double scale;
+  final List<String> aliases;
+
+  /// A partial name only selects a queen if it points to one species.
+  static Species? match(String input) {
+    final query = input.trim().toLowerCase().replaceAll(RegExp(r'[-\s]+'), ' ');
+    if (query.isEmpty) return null;
+    final matches = values.where(
+      (type) => [
+        type.title.toLowerCase(),
+        type.scientificName.toLowerCase(),
+        ...type.aliases,
+      ].any((name) => name.startsWith(query)),
+    );
+    return matches.length == 1 ? matches.first : null;
+  }
 }
 
 enum Duty {
@@ -99,11 +143,13 @@ enum Duty {
   roam,
   explore,
   dig,
+  digWall,
   carry,
   food,
   water,
   attack,
   raid,
+  enter,
   defend,
   strike,
 }
@@ -126,11 +172,22 @@ class Job {
   final bool manual;
   bool loaded = false;
   int until = 0;
+  int scoopTick = 0;
+  // A shovel finishes the room. A hand scoop pauses at zero.
+  int? scoopsLeft;
+  bool blasting = false;
+  bool get waitingForGrain => scoopsLeft == 0;
+  // Walls and shafts dug away from home have no shared chamber yet.
+  int grains = 0;
+  bool get digging => duty == Duty.dig || duty == Duty.digWall;
 }
 
-class Ant {
+class Ant with Health {
   Ant(this.id, this.room, {this.network = starterSites, this.royal = false})
     : at = room < 0 ? surface : network[room].at;
+  @override
+  int get maximum => caste.lives;
+
   final List<Site> network;
   final bool royal;
   final int id;
@@ -141,13 +198,20 @@ class Ant {
   Job? job;
   int stunnedUntil = 0;
   int eggReadyAt = 0;
+  int idleEggTicks = 0;
   int biteTick = -100;
+  int sprayTick = -100;
+  bool get scooping =>
+      job?.duty == Duty.digWall || job?.duty == Duty.dig && path.isEmpty;
+  bool get underground =>
+      room >= 0 || scooping || at.y > ground(at.x, at.z).y + 2;
   int nextChoice = 0;
   bool get fighting => job?.duty == Duty.attack;
   bool get roaming => job?.duty == Duty.roam;
   bool get exploring => job?.duty == Duty.explore;
 
   void assign(Job next, int destination) {
+    if (defeated) return;
     // Steering changes the destination repeatedly while climbing out.
     final exiting = exploring && next.duty == Duty.explore && room >= 0;
     job = next;
@@ -163,6 +227,7 @@ class Ant {
 
   void go(int destination) {
     path.clear();
+    if (defeated) return;
     // Surface orders go straight to the target. Only a trip underground
     // should start by walking back to the entrance.
     if (room == -1 && destination == -1) return;

@@ -17,6 +17,7 @@ extension Work on Colony {
     if (capacity[i] > 0) return false;
     if (i == 0) return true;
     if (capacity[sites[i].parent] == 0) return false;
+    if (i >= starterSites.length) return true;
     // A freehand tunnel may already occupy a starter site.
     return !sites
         .skip(starterSites.length)
@@ -25,11 +26,15 @@ extension Work on Colony {
 
   Spot excavation(int i) {
     final start = center(sites[i].parent);
-    return start + (center(i) - start) * (digging[i] / Colony.digTicks);
+    return start + (center(i) - start) * (digging[i] / Colony.chamberGrains);
   }
 
   bool dig(Ant ant, int site, {bool manual = true}) {
-    if (capacity[site] == 0 && !canDig(site)) return false;
+    if (ant.defeated || capacity[site] == 0 && !canDig(site)) return false;
+    if (ant.job?.duty == Duty.dig && ant.job!.room == site) {
+      ant.job!.scoopsLeft = null;
+      return true;
+    }
     ant.assign(
       Job(Duty.dig, site, manual: manual),
       capacity[site] == 0 ? sites[site].parent : site,
@@ -40,7 +45,6 @@ extension Work on Colony {
         (ant.at.x != surface.x || ant.at.z != 0)) {
       ant.path.add(-1);
     }
-    if (manual) cue = Cue.dig;
     return true;
   }
 
@@ -58,7 +62,9 @@ extension Work on Colony {
   }
 
   bool carry(Ant ant, int site, {bool manual = true}) {
-    if (ant.caste != Caste.worker || !available(site)) return false;
+    if (ant.defeated || ant.caste != Caste.worker || !available(site)) {
+      return false;
+    }
     final egg = eggs.reversed
         .where(
           (e) =>
@@ -155,6 +161,14 @@ extension Work on Colony {
         _strike(ant, job);
       case Duty.raid:
         if (ant.walk(job.target!, 6)) ant.face(rivals[job.room].at);
+      case Duty.enter:
+        final hall = center(job.room);
+        if (ant.at.x != hall.x || ant.at.z != hall.z) {
+          ant.walk(ground(hall.x, hall.z), 6);
+        } else if (ant.step(hall, 5)) {
+          ant.room = job.room;
+          ant.job = Job(Duty.roam, job.room);
+        }
       case Duty.attack:
         if (bug == null) {
           ant.job = null;
@@ -173,7 +187,8 @@ extension Work on Colony {
           if (job.manual) say('Egg moved safely.');
         }
       case Duty.dig:
-        _build(ant, job.room);
+      case Duty.digWall:
+        _build(ant, job);
     }
   }
 
@@ -211,24 +226,138 @@ extension Work on Colony {
     cue = Cue.lay;
   }
 
-  void _build(Ant ant, int i) {
-    digging[i]++;
-    if (capacity[i] == 0) ant.at = excavation(i);
-    if (digging[i] < Colony.digTicks) return;
+  int grainsDug(Job job) =>
+      job.duty == Duty.digWall || job.room < 0 ? job.grains : digging[job.room];
+
+  void _toss(Ant ant, Job job) {
+    final body = bodyFrame(ant.at, ant.heading, false);
+    final scale = modelScale(ant, species);
+    const scoop = Scoop(Scoop.release);
+    final longJaws = ant.caste == Caste.army || species == Species.bull;
+    final loose = job.scoopsLeft != null;
+    final count = loose ? Scoop.grains : 1;
+    for (var i = 0; i < count; i++) {
+      final start = loose
+          ? scoop.looseGrain(body, scale, longJaws, i)
+          : scoop.grain(body, scale, longJaws);
+      final number = grainsDug(job) * count + i;
+      final side = (number + ant.id).isEven ? 1 : -1;
+      final size = loose ? Scoop.grainSize(i, scale) : 5 * scale;
+      final end = body.at(
+        (-24 - 33 * sin(number * 2.4)) * scale,
+        -size * .6,
+        side * (72 + 16 * cos(number * 2.4)) * scale,
+      );
+      final floor = ant.room < 0
+          ? (job.room < 0 ? job.target! : center(0)).y - size * .6
+          : end.y;
+      soil.add(SoilGrain(start, Spot(end.x, floor, end.z), tick, size));
+    }
+  }
+
+  bool _approachDirt(Ant ant, Job job) {
+    final i = job.room;
+    if (job.blasting) {
+      return job.scoopTick == 0 || ant.step(i < 0 ? job.target! : center(i), 9);
+    }
+    if (job.duty == Duty.digWall) {
+      final mid = job.target!;
+      final reach = 60 * modelScale(ant, species);
+      final arrived = ant.step(mid + (center(ant.room) - mid).unit * reach, 5);
+      ant.face(mid);
+      return arrived;
+    }
+    if (i < 0) {
+      final remaining = 1 - job.grains / Colony.chamberGrains;
+      return ant.step(job.target!.above(150 * remaining), 5);
+    }
+    if (job.scoopsLeft != null && job.target != null) {
+      return job.scoopTick == 0 || ant.step(job.target!, 5);
+    }
+    if (capacity[i] > 0) {
+      final reach = max(0.0, 94 - 60 * modelScale(ant, species));
+      final direction = Spot(cos(ant.heading), 0, sin(ant.heading));
+      return ant.step(center(i) + direction * reach, 5);
+    }
+    final line = center(i) - center(sites[i].parent);
+    final side = line.cross(up).unit;
+    // Leave room beside the queen for helpers to work shoulder to shoulder.
+    final offset = ant.id == 0 ? 0.0 : (ant.id.isEven ? -1 : 1) * 28.0;
+    final arrived = ant.step(excavation(i) + side * offset, 5);
+    ant.face(ant.at + line);
+    return arrived;
+  }
+
+  void _build(Ant ant, Job job) {
+    final i = job.room;
+    final wall = job.duty == Duty.digWall;
+    final goal = wall ? Colony.wallGrains : Colony.chamberGrains;
+    final shared = !wall && i >= 0;
+    if (wall && !walls.contains(i)) {
+      ant.job = null;
+      return;
+    }
+    if (job.waitingForGrain) return;
+    // Hold still while gripping the grain. Take small steps into the space
+    // it leaves while the grain is flying through the air.
+    if (job.scoopTick == 0 || job.scoopTick >= Scoop.release) {
+      final arrived = _approachDirt(ant, job);
+      if (!arrived && job.scoopTick == 0) return;
+      if (job.scoopTick >= Scoop.duration - 1 && !arrived) return;
+    }
+    job.scoopTick++;
+    if (job.scoopTick == Scoop.grab && job.manual) cue ??= Cue.dig;
+    if (job.scoopTick == Scoop.release && grainsDug(job) < goal) {
+      _toss(ant, job);
+      if (shared) {
+        digging[i] = job.blasting ? goal : digging[i] + 1;
+      } else {
+        job.grains = job.blasting ? goal : job.grains + 1;
+      }
+    }
+    if (job.scoopTick < Scoop.duration) return;
+    job.scoopTick = 0;
+    if (job.scoopsLeft case final remaining?) job.scoopsLeft = remaining - 1;
+    if (grainsDug(job) < goal) return;
+    _finishDig(ant, job);
+  }
+
+  void _finishDig(Ant ant, Job job) {
+    final i = job.room;
+    cue = Cue.dig;
+    if (job.duty == Duty.digWall) {
+      walls.remove(i);
+      ant.job = ant.path.isEmpty ? Job(Duty.roam, ant.room) : null;
+      say('Wall dug out! Walk through the tunnel.');
+      return;
+    }
+    if (i < 0) {
+      capacity[0] = max(1, capacity[0]);
+      ant.room = connect(job.target!);
+      ant.at = center(ant.room);
+      ant.job = job.scoopsLeft == null ? null : Job(Duty.roam, ant.room);
+      say('Tunnel ready!');
+      return;
+    }
     digging[i] = 0;
     capacity[i]++;
     for (final helper in ants) {
       if (helper.job?.duty == Duty.dig && helper.job!.room == i) {
+        final handDug = helper.job!.scoopsLeft != null;
         helper.job = null;
         if (helper.path.isEmpty) {
-          helper.room = i;
-          helper.at = center(i);
+          // A returning digger can finish while still near the entrance.
+          if (!handDug ||
+              helper.room < 0 ||
+              helper.at.distanceTo(center(i)) <= 64) {
+            helper.room = i;
+          }
+          if (handDug) helper.job = Job(Duty.roam, i);
         } else {
           helper.go(i);
         }
       }
     }
-    cue = Cue.dig;
     say(
       capacity[i] == 1
           ? 'Chamber ready!'

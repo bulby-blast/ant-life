@@ -7,9 +7,9 @@
 | [game](../lib/game/) | Plain Dart rules, paths, encounters, map generation and save format |
 | [art](../lib/art/) | Perspective camera, 3D meshes, models, scenery and icons |
 | [ui](../lib/ui/) | Menus, controls, input, screen changes and the map |
-| [services](../lib/services/) | Local storage and sound playback |
+| [services](../lib/services/) | Local storage, sound playback and the room connection |
 | [test](../test/) | Simulation tests and touch and mouse journeys |
-| [tool](../tool/) | Render launcher icons from the in-game queen |
+| [tool](../tool/) | Run the room server and render launcher icons |
 
 ## Moving in 3D
 
@@ -24,6 +24,18 @@ expect(game.queen.at.z, 300);
 
 Try changing 300 to −300 in the target and the check. The queen will walk south. The camera projects these same positions onto the screen and traces a ray back into the hills for each tap.
 
+## Multiplayer rooms
+
+The [Dart server](../tool/friends_server.dart) serves the web build and handles WebSockets at the friends endpoint. It keeps rooms in memory, checks requests and limits deliveries. Each connection owns one player. The [client](../lib/services/friends.dart) sends a nickname and colony counts. The server shares counts with accepted friends. It never needs the save file or a real-world location.
+
+The web build uses its own server by default. The local development ports 8731 and 8732 use the loopback room server on 8733. For a separately hosted client or a native Android build, set the ANT_SERVER Dart define to your secure WebSocket URL ending in /friends. For a separate browser origin, set the server’s ANT_ORIGIN environment variable to that exact HTTPS origin. GitHub Pages alone cannot run the Dart process. The Wi-Fi setup is intended for a trusted network.
+
+Run the [two-client checks](../test/friends_test.dart) and [map controls](../test/player_map_test.dart) together.
+
+```sh
+flutter test test/friends_test.dart test/player_map_test.dart
+```
+
 ## How time works
 
 The Flutter ticker reports how much time has passed. The colony runs 30 small steps per game second. It carries leftover time into the next frame. At 30 frames per second an ant usually moves once per frame. At 120 frames per second it usually moves once every four frames.
@@ -33,7 +45,7 @@ A test can skip ahead without drawing anything.
 ```dart
 final game = Colony('Explorer', Species.weaver, 42);
 game.dig(game.ants.first, 0);
-game.advance(const Duration(seconds: 3));
+game.advance(const Duration(seconds: 6));
 game.lay();
 game.advance(const Duration(seconds: 60));
 expect(game.workers, 1);

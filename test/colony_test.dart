@@ -4,6 +4,8 @@ import 'package:ant_life/game/nest.dart';
 import 'package:ant_life/game/save.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures.dart';
+
 void main() {
   late Colony game;
   late Ant queen;
@@ -19,6 +21,7 @@ void main() {
   });
 
   test('Recharge at 25s and hatch at 60s survive a save down to the tick', () {
+    game.autoLay = false;
     expect(game.lay(), isFalse);
     expect(game.dig(queen, 2), isFalse);
     dig(0);
@@ -49,6 +52,7 @@ void main() {
   test(
     'Queens recharge independently and five eggs fit with only three meals',
     () {
+      game.autoLay = false;
       dig(0);
       for (var i = 1; i < 5; i++) {
         game.ants.add(Ant(-10 * i, 0, royal: true, network: game.sites));
@@ -68,6 +72,7 @@ void main() {
   );
 
   test('Eggs fill open spaces before stacking at the entrance', () {
+    game.autoLay = false;
     dig(0);
     dig(1);
     for (var i = 0; i < 3; i++) {
@@ -89,6 +94,7 @@ void main() {
   });
 
   test('Workers use tunnels to move eggs and reserve the destination', () {
+    game.autoLay = false;
     dig(0);
     // Keep the carrier in the nest instead of sending her out for supplies.
     game.food = game.water = 5;
@@ -137,14 +143,14 @@ void main() {
   test('Combat, shots, time and digging survive a save and restore', () {
     dig(0);
     wait(14);
-    game.bug = Visitor(Insect.beetle, true)..age = 240;
+    game.bug = Visitor(Insect.scout, true)..age = 240;
     game.dig(queen, 1);
     wait(1);
     game.shoot([queen], game.bug!.at);
     final copy = decodeColony(encodeColony(game));
     copy.advance(const Duration(seconds: 4));
     wait(4);
-    expect(game.bug!.hp, game.bug!.maximum - 3);
+    expect(game.bug!.hp, game.bug!.maximum - 4);
     expect(encodeColony(copy), encodeColony(game));
     game.attack([queen]);
     wait(8);
@@ -166,7 +172,7 @@ void main() {
       expect(game.bug!.hp, game.bug!.maximum);
       game.shoot([game.ants.last], game.bug!.at);
       wait(1);
-      expect(game.bug!.hp, game.bug!.maximum - 3);
+      expect(game.bug!.hp, game.bug!.maximum - 1);
       expect(game.ants.last.fighting, isFalse);
       final before = game.food;
       game.attack([game.ants.last]);
@@ -181,7 +187,7 @@ void main() {
     game.shoot(game.ants, podCenter(-2));
     game.shoot(game.ants, podCenter(0));
     expect(game.shots, hasLength(2));
-    game.advance(const Duration(milliseconds: 400));
+    game.advance(const Duration(milliseconds: 550));
     expect(game.openedPods, {(-2, 0)});
     expect(game.food, 5);
     game = decodeColony(encodeColony(game));
@@ -197,6 +203,10 @@ void main() {
     () {
       dig(0);
       game.nextVisitor = 99999;
+      // Isolate the walking route from guard damage on this long trip.
+      for (final nest in game.rivals) {
+        nest.biteReady = 99999;
+      }
       for (final x in [3200.0, -2600.0]) {
         expect(game.move([queen], ground(x), explore: true), isTrue);
         wait(2);
@@ -228,7 +238,7 @@ void main() {
     expect(enemy.hp, enemy.maximum);
     game.shoot([game.queen], enemy.at);
     wait(1);
-    expect(enemy.hp, enemy.maximum - 3);
+    expect(enemy.hp, enemy.maximum - 1);
   });
 
   test('Turning the joystick while climbing still gets the ant outside', () {
@@ -268,6 +278,7 @@ void main() {
   });
 
   test('Empty reserves allow laying while workers gather supplies', () {
+    game.autoLay = false;
     dig(0);
     game.food = game.water = 0;
     expect(game.lay(), isTrue);
@@ -281,6 +292,7 @@ void main() {
   });
 
   test('Workers choose a dig site and move an egg to safety once', () {
+    game.autoLay = false;
     dig(0);
     game.nextVisitor = 99999;
     game.lay();
@@ -299,7 +311,7 @@ void main() {
     for (final ant in game.ants) {
       game.dig(ant, 2);
     }
-    game.advance(const Duration(milliseconds: 1300));
+    game.advance(const Duration(milliseconds: 4100));
     expect(game.capacity[2], 1);
     expect(game.move(game.ants, const Spot(810, 210)), isTrue);
     wait(5);
@@ -329,6 +341,7 @@ void main() {
   });
 
   test('Separate jobs survive saving while a worker is carrying supplies', () {
+    game.autoLay = false;
     dig(0);
     game.ants.addAll([Ant(1, 0), Ant(2, 0)]);
     game.laid = 2;
@@ -364,6 +377,7 @@ void main() {
   });
 
   test('Queens hatch 5 to 10 apart past 25, even across a save', () {
+    game.autoLay = false;
     dig(0);
     // Advance a large clutch to exercise the royal sequence without waiting
     // for a whole colony to perform hundreds of unrelated errands.
@@ -393,10 +407,14 @@ void main() {
   });
 
   test('Tunnels branch beyond the starter rooms and ants can walk home', () {
+    game.nextInvasion = 100000;
     game.tunnel(queen);
+    expect(queen.room, -1);
+    wait(6);
     expect(queen.room, 0);
     for (var i = 0; i < 20; i++) {
       game.tunnel(queen, heading: i < 10 ? 0 : 1.57);
+      wait(7);
     }
     expect(queen.at.x, greaterThan(2500));
     expect(queen.at.z, greaterThan(2200));
@@ -418,7 +436,7 @@ void main() {
   test(
     'Manual walking stops at the edge, reverses, and works at 30 or 120 fps',
     () {
-      game.tunnel(queen);
+      startInNest(game);
       final end = game.addRoom(game.center(0) + const Spot(-285, 35), 0);
       final fast = decodeColony(encodeColony(game));
       void walk(Colony c, int fps, double x) {
@@ -455,7 +473,7 @@ void main() {
   test(
     'A wall blocks walking and orders, saves and reopens from either side',
     () {
-      game.tunnel(queen);
+      startInNest(game);
       final edge = game.addRoom(game.center(0) + const Spot(-285, 0), 0);
       final helper = Ant(1, edge, network: game.sites);
       game.ants.add(helper);
@@ -473,6 +491,9 @@ void main() {
       game = decodeColony(encodeColony(game));
       expect(game.walls, {edge});
       game.tunnel(game.ants.last, heading: 0);
+      wait(2);
+      expect(game.walls, {edge});
+      wait(2);
       expect(game.walls, isEmpty);
       game.advance(
         const Duration(seconds: 2),
@@ -490,6 +511,8 @@ void main() {
       game.shoot([queen], nest.at);
       wait(1);
     }
+    // The last two points come from the next acid pulses.
+    wait(1);
     expect(game.workers, nest.guards + 1);
     expect(game.army, 0);
     expect(game.recruitedQueen(nest).caste, Caste.queen);
@@ -507,6 +530,7 @@ void main() {
   });
 
   test('A mid-raid save can win, join both nests and recruit a queen', () {
+    game.autoLay = false;
     game.nextVisitor = 99999;
     game.raid([queen], game.rivals.first);
     wait(5);
