@@ -29,9 +29,11 @@ void insect(
   final bull = visitor == null && species == Species.bull;
   final house = visitor == null && species == Species.house;
   final weaver = visitor == null && species == Species.weaver;
-  final detail =
-      portrait || mesh.camera.project(body.origin).z < mesh.camera.focal * 1.05;
-  final sides = portrait
+  final depth = mesh.camera.project(body.origin).z;
+  final detail = portrait || depth < mesh.camera.focal * 1.05;
+  final macro =
+      portrait || (visitor == null && queen && depth < mesh.camera.focal * .72);
+  final sides = macro
       ? 28
       : detail
       ? 14
@@ -163,6 +165,21 @@ void insect(
       leg(knee, ankle, weaver ? 1.5 : 2, 1.1, limb);
       leg(ankle, foot, 1.2, .7, limb);
       if (detail) leg(foot, foot + body.z * (side * 4 * scale), .8, .25, dark);
+      if (macro && !portrait) {
+        mesh.shadow(
+          foot + body.y * (lift * 9 * scale),
+          7 * scale,
+          0xab140c04,
+          sides: 8,
+        );
+        // Fine bristles along the lower leg follow its moving joints.
+        for (var j = 1; j < 6; j++) {
+          final root = knee + (ankle - knee) * (j / 6);
+          final end =
+              root + body.z * (side * 3.2 * scale) + body.y * (1.5 * scale);
+          leg(root, end, .32, .06, limb);
+        }
+      }
       if (detail) {
         mesh.oval(
           Frame(knee),
@@ -341,8 +358,22 @@ void insect(
       side * (31 + 13 * sweep + 22 * lunge),
     );
     leg(base, elbow, 1.35, 1.05, limb);
-    leg(elbow, bend, 1.05, .83, limb);
-    leg(bend, tip, .9, .6, dark);
+    if (macro) {
+      // The distal segments form a flexible, slightly curved feeler.
+      var last = elbow;
+      for (var j = 1; j <= 10; j++) {
+        final t = j / 10;
+        final next =
+            elbow * ((1 - t) * (1 - t)) +
+            bend * (2 * t * (1 - t)) +
+            tip * (t * t);
+        leg(last, next, 1.13 - .18 * t, .68, j < 7 ? limb : dark);
+        last = next;
+      }
+    } else {
+      leg(elbow, bend, 1.05, .83, limb);
+      leg(bend, tip, .9, .6, dark);
+    }
     mesh.oval(
       Frame(tip),
       1.65 * scale,
@@ -370,6 +401,37 @@ void insect(
   }
 }
 
-void soilParticle(Mesh mesh, Spot p, double size, {int color = 0xffe69d55}) {
-  mesh.oval(Frame(p), size * 1.2, size * .9, size, color, sides: 7, gloss: 0);
+void soilParticle(
+  Mesh mesh,
+  Spot p,
+  double size, {
+  int color = 0xffe69d55,
+  double rotation = 0,
+}) {
+  final angle = size * 14.3 + rotation;
+  final axis = Spot(cos(angle), 0, sin(angle));
+  final frame = Frame(p, x: axis, z: axis.cross(const Spot(0, 1)));
+  final width = 1.2 + .22 * sin(size * 7);
+  mesh.oval(
+    frame,
+    size * width,
+    size * .85,
+    size,
+    color,
+    sides: 7,
+    stone: true,
+    gloss: 18,
+  );
+  if (size > 3 && mesh.camera.visible(p, size * 2)) {
+    mesh.oval(
+      frame.shift(.54 * size, -.29 * size, .13 * size),
+      size * .72,
+      size * .65,
+      size * .73,
+      tint(color, 1.09),
+      sides: 6,
+      stone: true,
+      gloss: 22,
+    );
+  }
 }

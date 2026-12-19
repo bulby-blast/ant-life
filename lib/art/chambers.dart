@@ -21,7 +21,7 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
       ),
   );
   _soil(mesh);
-  mesh.flush(canvas);
+  mesh.flush(canvas, sandScale: 3.4);
   for (final rival in game.rivals.where((r) => !r.captured)) {
     _enemyTunnels(mesh, canvas, rival, game.tick);
   }
@@ -66,14 +66,9 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
     }
     final side = i == 0 ? east : axis.cross(up).unit;
     final rim = i == 0 ? north : up;
+    final length = axis.magnitude;
     for (var s = 0; s < 12; s++) {
-      final a = start + axis * (s / 12), b = start + axis * ((s + 1) / 12);
       for (var j = 0; j < 6; j++) {
-        Spot edge(Spot p, int k) {
-          final angle = pi * k / 6;
-          return p + side * (cos(angle) * 38) + rim * (28 - 28 * sin(angle));
-        }
-
         final color = [
           0xffe1984b,
           0xffaa572e,
@@ -82,16 +77,27 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
           0xffa95a2d,
           0xffea9a50,
         ][j];
-        final p = mesh.vertex(edge(a, j), color);
-        final q = mesh.vertex(edge(a, j + 1), color);
-        final r = mesh.vertex(edge(b, j), color);
-        final t = mesh.vertex(edge(b, j + 1), color);
+        // Unroll the floor and sides along the length of the passage.
+        Vertex edge(int step, int k) {
+          final angle = pi * k / 6;
+          final p = start + axis * (step / 12);
+          return mesh.vertex(
+            p + side * (cos(angle) * 38) + rim * (28 - 28 * sin(angle)),
+            color,
+            source: start + Spot(angle * 33, 0, length * step / 12),
+          );
+        }
+
+        final p = edge(s, j);
+        final q = edge(s, j + 1);
+        final r = edge(s + 1, j);
+        final t = edge(s + 1, j + 1);
         mesh.tri(p, q, r);
         mesh.tri(r, q, t);
       }
     }
   }
-  mesh.flush(canvas);
+  mesh.flush(canvas, sandScale: 3.2);
   for (final (i, room) in game.sites.indexed) {
     if (game.capacity[i] == 0 || !mesh.camera.visible(room.at, 140)) continue;
     final radius = game.capacity[i] == 1 ? 100.0 : 117.0;
@@ -103,10 +109,20 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
       final edge = radius * (.96 + rand.nextDouble() * .08);
       final foot = mesh.vertex(p + u * radius, 0xff753823);
       final next = mesh.vertex(p + v * radius, 0xff753823);
-      mesh.tri(mesh.vertex(p, 0xffc4773d), foot, next);
+      // Shorter triangles keep the near edge in perspective while zooming.
+      final inner = mesh.vertex(p + u * (radius * .57), 0xffce935e);
+      final other = mesh.vertex(p + v * (radius * .57), 0xffce935e);
+      mesh.tri(mesh.vertex(p, 0xffefc085), inner, other);
+      mesh.tri(inner, foot, next);
+      mesh.tri(inner, next, other);
       if (doorways[i]?.any((d) => d.dot(u) > .92) ?? false) continue;
-      final outer = mesh.vertex(p + u * radius + up * 30, 0xffffaf54);
-      final last = mesh.vertex(p + v * radius + up * 30, 0xffe78739);
+      Vertex wall(Spot ray, int color) => mesh.vertex(
+        p + ray * radius + up * 30,
+        color,
+        source: p + ray * (radius + 30),
+      );
+      final outer = wall(u, 0xffffaf54);
+      final last = wall(v, 0xffe78739);
       mesh.tri(foot, next, outer);
       mesh.tri(next, outer, last);
       mesh.oval(
@@ -116,6 +132,7 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
         12,
         j % 3 == 0 ? 0xffa55736 : 0xffca763c,
         sides: 6,
+        stone: true,
         gloss: 0,
       );
       if (j % 8 == 1) {
@@ -125,14 +142,14 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
       }
     }
   }
-  mesh.flush(canvas);
+  mesh.flush(canvas, sandScale: 3.2);
   // The cutaway reveals the bottom of the shaft as the digger descends.
   for (final ant in game.ants) {
     if (ant.room < 0 && ant.scooping && mesh.camera.visible(ant.at, 170)) {
       _shaft(mesh, ant.at, game.seed);
     }
   }
-  mesh.flush(canvas);
+  mesh.flush(canvas, sandScale: 2.8);
   // A bank of loose, matte grains surrounds the one between the jaws.
   for (final ant in game.ants) {
     if (!ant.scooping || !mesh.camera.visible(ant.at, 140)) continue;
@@ -144,7 +161,7 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
       scale,
       ant.caste == Caste.army || game.species == Species.bull,
     );
-    mesh.disc(patch.above(-4 * scale), 29 * scale, 0x882f170d, sides: 16);
+    mesh.shadow(patch.above(-4 * scale), 35 * scale, 0xea2f170d);
     final seed = Random(game.seed + job.room * 31);
     for (var i = 0; i < 24; i++) {
       final angle = i * 2.4;
@@ -187,41 +204,61 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
       }
     }
   }
-  mesh.flush(canvas);
+  mesh.flush(canvas, sandScale: 3.2);
 }
 
 // Keep irregular layers and stones fixed around the opening as it deepens.
 void _shaft(Mesh mesh, Spot center, int seed) {
   final rng = Random(seed);
-  final floor = mesh.vertex(center, 0xffb56b39);
   const sides = 48;
-  final rim = <Vertex>[];
-  final lip = <Vertex>[];
+  final rings = List.generate(6, (_) => <Vertex>[]);
+  final floor = mesh.vertex(center, 0xffffc980);
   for (var i = 0; i < sides; i++) {
     final a = i * 2 * pi / sides;
     final ray = Spot(cos(a), 0, sin(a));
-    final edge = center + ray * (112 + rng.nextDouble() * 14);
-    rim.add(mesh.vertex(edge, i.isEven ? 0xff71361f : 0xff66301f));
-    final outer = edge + ray * 23 + up * (13 + rng.nextDouble() * 10);
-    lip.add(mesh.vertex(outer, i.isEven ? 0xffb46338 : 0xffcd8041));
-    soilParticle(
-      mesh,
-      outer,
-      7 + rng.nextDouble() * 6,
-      color: i % 3 == 0 ? 0xff81412a : 0xffae5c32,
-    );
-    for (var j = 0; j < 3; j++) {
-      final radius = sqrt(rng.nextDouble()) * 123;
-      final size = .7 + rng.nextDouble() * (radius > 90 ? 4 : 1.7);
-      final p = center + ray * radius;
-      soilParticle(mesh, p, size, color: j.isEven ? 0xff7d4026 : 0xffc78246);
+    final edge = 114 + 5 * sin(a * 5) + rng.nextDouble() * 9;
+    final height = 17 + 6 * cos(a * 3) + rng.nextDouble() * 9;
+    for (final (j, band) in const [
+      (.3, 0.0, 0xffe6a96b),
+      (.6, 0.0, 0xffcf925b),
+      (.86, .05, 0xffad673d),
+      (1.0, .18, 0xff633520),
+      (1.09, .85, 0xffb37342),
+      (1.23, 1.0, 0xffcd8848),
+    ].indexed) {
+      final p = center + ray * (edge * band.$1) + up * (height * band.$2);
+      rings[j].add(
+        mesh.vertex(
+          p,
+          tint(band.$3, .92 + rng.nextDouble() * .16),
+          source: center + ray * (edge * band.$1 + height * band.$2),
+        ),
+      );
+    }
+    // Build an uneven bank of broken clods around the exposed sand.
+    for (var j = 0; j < 5; j++) {
+      final r = j == 0 ? 6 + rng.nextDouble() * 9 : 1.2 + 4 * rng.nextDouble();
+      final f = j == 0 ? 1.17 : .92 + rng.nextDouble() * .37;
+      final p =
+          center +
+          ray * (edge * f) +
+          up * (height * ((f - .94) * 6).clamp(0.0, 1.0));
+      soilParticle(
+        mesh,
+        p,
+        r,
+        color: [0xffc38a57, 0xff935332, 0xffe2a568, 0xff9b623e][rng.nextInt(4)],
+      );
     }
   }
   for (var i = 0; i < sides; i++) {
     final next = (i + 1) % sides;
-    mesh.tri(floor, rim[i], rim[next]);
-    mesh.tri(rim[i], lip[i], rim[next]);
-    mesh.tri(lip[i], lip[next], rim[next]);
+    mesh.tri(floor, rings.first[i], rings.first[next]);
+    for (var j = 1; j < rings.length; j++) {
+      final inner = rings[j - 1], outer = rings[j];
+      mesh.tri(inner[i], outer[i], inner[next]);
+      mesh.tri(outer[i], outer[next], inner[next]);
+    }
   }
 }
 
@@ -237,6 +274,25 @@ void _soil(Mesh mesh) {
       final p = Spot(i * 245.0, focus.y + 170, j * 245.0);
       if (!cam.visible(p, 225)) continue;
       final rng = Random(i * 73856093 ^ j * 19349663);
+      // The cutaway has packed earth behind every gap between rooms.
+      Vertex corner(double x, double z) {
+        final q = p + Spot(x, 0, z);
+        final glow = (1 - (q - focus).magnitude / (cam.distance + 600)).clamp(
+          .0,
+          1.0,
+        );
+        final fade = (glow * 5).clamp(0.0, 1.0);
+        final shade = mix(0xff21141a, 0xff673b26, glow);
+        return mesh.vertex(
+          q,
+          (shade & 0xffffff) | ((fade * 255).round() << 24),
+        );
+      }
+
+      final a0 = corner(-122.5, -122.5), b0 = corner(122.5, -122.5);
+      final c0 = corner(-122.5, 122.5), d0 = corner(122.5, 122.5);
+      mesh.tri(a0, b0, c0);
+      mesh.tri(b0, d0, c0);
       double offset() => rng.nextDouble() * 240 - 120;
       for (var k = 0; k < 15; k++) {
         final at = p + Spot(offset(), offset() * .12, offset());
@@ -318,6 +374,7 @@ void _enemyTunnels(Mesh mesh, Canvas canvas, Rival rival, int tick) {
         13,
         j.isEven ? 0xffaf4223 : 0xffcc6033,
         sides: 6,
+        stone: true,
         gloss: 0,
       );
       final d = rand.nextDouble() * radius;
@@ -332,7 +389,7 @@ void _enemyTunnels(Mesh mesh, Canvas canvas, Rival rival, int tick) {
       );
     }
   }
-  mesh.flush(canvas);
+  mesh.flush(canvas, sandScale: 3.2);
   if (visible(nursery, 115)) {
     insect(
       mesh,

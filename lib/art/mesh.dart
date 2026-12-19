@@ -5,11 +5,13 @@ import 'dart:ui';
 import '../game/nest.dart';
 import '../game/pose.dart';
 import 'camera.dart';
+import 'earth.dart';
 
 export '../game/pose.dart' show Frame, east, north, up;
 
 class Vertex {
-  const Vertex(this.p, this.color);
+  const Vertex(this.p, this.color, this.source);
+  final Spot source;
   final Spot p;
   final int color;
 }
@@ -40,12 +42,12 @@ class Mesh {
   int _count = 0;
   static final _sun = const Spot(-.55, -.85, -.38).unit;
 
-  Vertex vertex(Spot point, int color) {
+  Vertex vertex(Spot point, int color, {Spot? source}) {
     final p = camera.project(point);
     if (!camera.underground && p.z > 650 && (color >> 24) == 255) {
       color = mix(color, 0xffdbedac, ((p.z - 650) / 1280).clamp(0.0, 1.0));
     }
-    return Vertex(p, color);
+    return Vertex(p, color, source ?? point);
   }
 
   Vertex lit(Spot p, Spot normal, int color, [double gloss = 0]) {
@@ -77,21 +79,39 @@ class Mesh {
     _count += 3;
   }
 
-  void flush(Canvas canvas) {
+  void flush(Canvas canvas, {double sandScale = 0}) {
     if (_count == 0) return;
     final xy = Float32List(_count * 2);
     final colors = Int32List(_count);
+    final shader = sandScale == 0 ? null : Earth.sand;
+    final uv = shader == null ? null : Float32List(_count * 2);
     var i = 0;
     final keys = _buckets.keys.toList()..sort();
     for (final key in keys.reversed) {
       for (final v in _buckets[key]!) {
         xy[i * 2] = v.p.x;
         xy[i * 2 + 1] = v.p.y;
+        if (uv != null) {
+          // Start in world coordinates so the grains stay fixed while the
+          // camera moves. Include height to wrap the texture over the rim.
+          final p = v.source;
+          uv[i * 2] = (p.x + p.y * .45) * sandScale;
+          uv[i * 2 + 1] = (p.y * .37 - p.z) * sandScale;
+        }
         colors[i++] = v.color;
       }
     }
-    final data = Vertices.raw(VertexMode.triangles, xy, colors: colors);
-    canvas.drawVertices(data, BlendMode.src, Paint());
+    final data = Vertices.raw(
+      VertexMode.triangles,
+      xy,
+      colors: colors,
+      textureCoordinates: uv,
+    );
+    canvas.drawVertices(
+      data,
+      shader == null ? BlendMode.src : BlendMode.modulate,
+      Paint()..shader = shader,
+    );
     data.dispose();
     _buckets.clear();
     _count = 0;
@@ -107,9 +127,16 @@ class Mesh {
     int sides = 10,
     double gloss = 40,
     bool segmented = false,
+    bool stone = false,
     int? frontColor,
   }) {
-    final bands = segmented ? 20 : sides ~/ 2;
+    // The two halves of a stone meet at the equator. Give it its own
+    // vertex ring so the texture never collapses across a vertical face.
+    final bands = segmented
+        ? 20
+        : stone
+        ? 2 * ((sides + 2) ~/ 4)
+        : sides ~/ 2;
     List<Vertex>? prev;
     for (var j = 0; j <= bands; j++) {
       final lat = pi * j / bands - pi / 2;
@@ -124,7 +151,16 @@ class Mesh {
         final a = radius * cos(angle), b = sin(lat), c = radius * sin(angle);
         final p = f.at(rx * a, ry * b, rz * c);
         final n = (f.x * (a / rx) + f.y * (b / ry) + f.z * (c / rz)).unit;
-        ring.add(lit(p, n, shade, gloss));
+        final vertex = lit(p, n, shade, gloss);
+        if (stone) {
+          // Measure distance along the curved face, not its flat footprint.
+          final arc = pi / 2 - lat.abs();
+          final uv =
+              f.origin + Spot(rx * arc * cos(angle), 0, rz * arc * sin(angle));
+          ring.add(Vertex(vertex.p, vertex.color, uv));
+        } else {
+          ring.add(vertex);
+        }
       }
       if (prev != null) {
         for (var i = 0; i < sides; i++) {
@@ -173,6 +209,33 @@ class Mesh {
       }
       lastA = top;
       lastB = base;
+    }
+  }
+
+  /// A soft shadow fades from the contact patch out to the penumbra.
+  void shadow(
+    Spot center,
+    double radius,
+    int color, {
+    bool onGrass = false,
+    int sides = 16,
+  }) {
+    final core = vertex(center, color);
+    Vertex rim(int i) {
+      final angle = i * 2 * pi / sides;
+      final x = center.x + radius * cos(angle),
+          z = center.z + radius * sin(angle);
+      return vertex(
+        onGrass ? ground(x, z) : Spot(x, center.y, z),
+        color & 0xffffff,
+      );
+    }
+
+    var last = rim(0);
+    for (var i = 1; i <= sides; i++) {
+      final next = rim(i);
+      tri(core, last, next);
+      last = next;
     }
   }
 

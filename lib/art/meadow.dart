@@ -53,12 +53,12 @@ class Meadow {
         final trail = min(path, (p.z - 65 * sin((p.x - 600) / 230)).abs());
         final mixLevel = ((trail - 52) / 105).clamp(0.0, 1.0);
         final light =
-            .87 +
-            .05 * sin(p.x / 16 + p.z / 39) +
-            .08 * sin(p.x / 120 + p.z / 56) +
-            .08 * cos(p.z / 115 - p.x / 80);
+            1.00 +
+            .13 * sin(p.x / 44 + p.z / 39) +
+            .12 * sin(p.x / 120 + p.z / 56) +
+            .12 * cos(p.z / 115 - p.x / 80);
         row.add(
-          mesh.vertex(p, tint(mix(0xffaf8156, 0xff719143, mixLevel), light)),
+          mesh.vertex(p, tint(mix(0xffe1ad78, 0xff92c85c, mixLevel), light)),
         );
       }
       if (prev != null) {
@@ -69,7 +69,7 @@ class Meadow {
       }
       prev = row;
     }
-    mesh.flush(canvas);
+    mesh.flush(canvas, sandScale: 3.1);
 
     final shadows = Mesh(cam);
     final cx = (cam.focus.x / 165).round(), cz = (cam.focus.z / 165).round();
@@ -116,14 +116,14 @@ class Meadow {
               : kind == Landmark.mushroom
               ? height * .41
               : height * .25;
-          shadows.disc(
-            p + Spot(r * .32, 0, r * .22),
-            r,
-            0x38273709,
+          shadows.shadow(
+            p + Spot(r * .58, 0, r * .45),
+            r * 1.75,
+            0xa1172207,
             onGrass: true,
             sides: 12,
           );
-          shadows.disc(p, r * .63, 0x33203008, onGrass: true, sides: 12);
+          shadows.shadow(p, r * .92, 0x95101b06, onGrass: true, sides: 12);
         }
         if (kind == Landmark.tree) {
           _tree(p, height + 420);

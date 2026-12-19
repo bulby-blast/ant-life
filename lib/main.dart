@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'art/earth.dart';
 import 'services/device.dart';
 import 'ui/controls.dart';
 import 'ui/menu.dart';
@@ -8,7 +9,7 @@ import 'ui/menu.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = Device(SharedPreferencesAsync());
-  await device.load();
+  await Future.wait([device.load(), Earth.load()]);
   runApp(AntLife(device: device));
 }
 

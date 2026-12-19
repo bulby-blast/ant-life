@@ -108,14 +108,14 @@ class NestScene extends CustomPainter {
     final enemy = outside ? game.bug : null;
     for (final a in ants) {
       final r = modelScale(a, game.species);
-      mesh.disc(a.at, 48 * r, 0x351b1409, onGrass: outside);
+      mesh.shadow(a.at, 68 * r, 0x99130c06, onGrass: outside);
       final axis = Spot(cos(a.heading), 0, sin(a.heading));
       final lift = Spray(game.tick - a.sprayTick).lift;
       for (final k in [-35.0 + lift * 14, 0.0, 27.0]) {
-        mesh.disc(
-          a.at + axis * (k * r),
-          21 * r,
-          0x4f120d09,
+        mesh.shadow(
+          a.at + axis * (k * r) + const Spot(4, 0, 5) * r,
+          34 * r,
+          0xad120d09,
           onGrass: outside,
           sides: 12,
         );
@@ -143,10 +143,10 @@ class NestScene extends CustomPainter {
         }
         final point = grain.at(game.tick, floor: floor);
         dirt.add((grain, point));
-        mesh.disc(
+        mesh.shadow(
           Spot(point.x, floor + grain.size * .7, point.z),
-          grain.size * 1.3,
-          0x681d0c05,
+          grain.size * 1.85,
+          0xc01d0c05,
           sides: 8,
         );
       }
@@ -159,7 +159,8 @@ class NestScene extends CustomPainter {
         mesh,
         point,
         grain.size,
-        color: game.tick - grain.thrown < 12 ? 0xffffca77 : 0xffe49a4e,
+        rotation: min(12, game.tick - grain.thrown) * .26,
+        color: game.tick - grain.thrown < 12 ? 0xffffcf82 : 0xffe4a765,
       );
     }
     for (final a in ants) {
@@ -285,6 +286,19 @@ class NestScene extends CustomPainter {
     }
     mesh.flush(canvas);
 
+    // Keep the active ant in the pool of light and let the edges recede.
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = RadialGradient(
+          radius: .65 * size.longestSide / size.shortestSide,
+          colors: [
+            Colors.transparent,
+            Color(outside ? 0x50132712 : 0x92120704),
+          ],
+          stops: const [.38, 1],
+        ).createShader(Offset.zero & size),
+    );
     for (final a in ants) {
       if (a.defeated) {
         _label(

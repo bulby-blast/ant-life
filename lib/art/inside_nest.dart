@@ -83,8 +83,9 @@ class _Tunnel extends CustomPainter {
     canvas.drawColor(const Color(0xff24130e), BlendMode.src);
     final mesh = Mesh(camera);
     _burrow(mesh);
+    mesh.flush(canvas, sandScale: 6);
     _details(mesh);
-    mesh.flush(canvas);
+    mesh.flush(canvas, sandScale: 5);
     canvas.restore();
   }
 
@@ -101,6 +102,7 @@ class _Tunnel extends CustomPainter {
       final h = 47 * end + w * .56;
       final y = NestVisit.floor(z);
       final row = <Vertex>[];
+      final boundary = j == 6 || j == 60 ? <Vertex>[] : null;
       for (var i = 0; i < sides; i++) {
         final angle = i * 2 * pi / sides;
         final rough = rng.nextDouble();
@@ -117,16 +119,34 @@ class _Tunnel extends CustomPainter {
         final light =
             (.4 + rough * .27 + .9 * pool + .08 * band) *
             (ground ? 1.0 : .58 + rise * .23);
-        row.add(mesh.vertex(p, tint(earth, light)));
+        // Use a flat patch on each end wall so the grains don't pinch
+        // together where the passage closes. Wrap the rest in six repeats.
+        Spot cap() => Spot(x, 0, height - h * .5);
+        final vertex = mesh.vertex(
+          p,
+          tint(earth, light * 1.42),
+          source: end < 1 ? cap() : Spot(i * 768 / sides, 0, -z),
+        );
+        row.add(vertex);
+        // Reuse the boundary ring with separate coordinates on each side.
+        boundary?.add(Vertex(vertex.p, vertex.color, cap()));
       }
+      // Close the seam with the same geometry but the end of the texture.
+      row.add(
+        end < 1
+            ? row.first
+            : Vertex(row.first.p, row.first.color, Spot(768, 0, -z)),
+      );
+      boundary?.add(boundary.first);
+      final current = j == 6 ? boundary! : row;
       if (previous != null) {
         for (var i = 0; i < sides; i++) {
-          final k = (i + 1) % sides;
-          mesh.tri(previous[i], previous[k], row[i]);
-          mesh.tri(row[i], previous[k], row[k]);
+          final k = i + 1;
+          mesh.tri(previous[i], previous[k], current[i]);
+          mesh.tri(current[i], previous[k], current[k]);
         }
       }
-      previous = row;
+      previous = j == 60 ? boundary! : row;
     }
   }
 
@@ -172,7 +192,8 @@ class _Tunnel extends CustomPainter {
             r * 1.2,
             r * .69,
             r * 1.25,
-            tint(color, .61),
+            tint(color, .92),
+            stone: true,
             sides: 8,
             gloss: 0,
           );
