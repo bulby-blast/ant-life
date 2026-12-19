@@ -20,6 +20,7 @@ class Device {
   static const key = 'antLife.colony.v1';
   static const historyKey = 'antLife.plays.v1';
   final _plays = <Species, int>{};
+  Future<void> _pendingSave = Future.value();
 
   Species? get lastSpecies => saved?.species;
 
@@ -73,13 +74,39 @@ class Device {
     if (_plays.isEmpty && lastSpecies != null) _plays[lastSpecies!] = 1;
   }
 
-  Future<void> save(Colony colony) async {
+  Future<void> save(Colony colony) {
     saved = colony;
+    return _pendingSave = _pendingSave.then((_) async {
+      try {
+        await storage?.setString(key, encodeColony(colony));
+        canSave = true;
+      } catch (error) {
+        canSave = false;
+      }
+    });
+  }
+
+  Future<bool> deleteColony(Colony colony) async {
+    // Wait for the last autosave when returning from the game.
+    await _pendingSave;
+    if (saved != colony) return false;
     try {
-      await storage?.setString(key, encodeColony(colony));
-      canSave = true;
+      // Another tab may have started a different colony since the menu opened.
+      final data = await storage?.getString(key);
+      if (data != null) {
+        final current = decodeColony(data);
+        if (current.seed != colony.seed ||
+            current.name != colony.name ||
+            current.species != colony.species) {
+          return false;
+        }
+        await storage!.remove(key);
+      }
+      saved = null;
+      return true;
     } catch (error) {
-      canSave = false;
+      debugPrint('Could not delete colony: $error');
+      return false;
     }
   }
 

@@ -54,6 +54,8 @@ Open the game link in a browser and choose **Install app** in the top right of t
 
 Each browser and game address has its own save. Opening the hosted game for the first time starts with an empty save and leaves your local colony alone. Use the same browser and address to return to that colony.
 
+To erase a saved game, choose **Delete colony** on the main menu. Check the name and species, then choose **Delete forever** or **Keep colony**. Deleting a colony removes its progress permanently. Your settings and most-played species stay the same.
+
 ## Publish to GitHub Pages
 
 Every push to the main branch runs the [Pages workflow](https://github.com/bulby-blast/ant-life/actions/workflows/pages.yml). It checks the code, runs the tests, builds the Flutter web game and publishes the contents of the web build. You can also choose **Run workflow** on the main branch to publish again.

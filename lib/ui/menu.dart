@@ -26,6 +26,7 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
   )..repeat();
   late final Timer timer;
   bool splash = true;
+  bool deleting = false;
   Device get device => widget.device;
 
   @override
@@ -65,6 +66,56 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
           style: label(17, mint),
         ),
       ]),
+    );
+  }
+
+  Future<void> deleteColony(Colony colony) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => GamePanel('Delete colony?', [
+        Text(
+          '${colony.name}  •  ${colony.species.title}',
+          style: label(21, mint),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'You’ll lose all progress for this colony on this device. You can’t undo this.',
+          style: label(18),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 22),
+        GameButton(
+          'Keep colony',
+          () => Navigator.pop(context, false),
+          primary: true,
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xffa33129),
+            foregroundColor: cream,
+            minimumSize: const Size(180, 48),
+          ),
+          onPressed: () => Navigator.pop(context, true),
+          icon: const Icon(Icons.delete_outline_rounded),
+          label: Text('Delete forever', style: label(18)),
+        ),
+      ]),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => deleting = true);
+    final deleted = await device.deleteColony(colony);
+    if (!mounted) return;
+    setState(() => deleting = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          deleted
+              ? '${colony.name} deleted.'
+              : 'Couldn’t delete ${colony.name}. Your colony is still here.',
+        ),
+      ),
     );
   }
 
@@ -233,6 +284,22 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
                                 width: width * .63,
                                 height: h * .84,
                               ),
+                              if (saved != null) ...[
+                                SizedBox(height: space),
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    backgroundColor: const Color(0xe006231e),
+                                    foregroundColor: const Color(0xffffc1ac),
+                                    minimumSize: const Size(164, 48),
+                                    textStyle: label(16),
+                                  ),
+                                  onPressed: () => deleteColony(saved),
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                  ),
+                                  label: const Text('Delete colony'),
+                                ),
+                              ],
                             ],
                             const SizedBox(height: 12),
                           ],
@@ -314,6 +381,7 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
               ],
             ),
           ),
+          if (deleting) const ModalBarrier(dismissible: false),
         ],
       ),
     );

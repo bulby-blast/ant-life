@@ -13,7 +13,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class MemoryStore extends Fake implements SharedPreferencesAsync {
+  MemoryStore({this.failRemoval = false});
   final values = <String, String>{};
+  final bool failRemoval;
 
   @override
   Future<bool?> getBool(String key) async => null;
@@ -22,6 +24,12 @@ class MemoryStore extends Fake implements SharedPreferencesAsync {
   @override
   Future<void> setString(String key, String value) async {
     values[key] = value;
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    if (failRemoval) throw StateError('Storage unavailable');
+    values.remove(key);
   }
 }
 
@@ -64,6 +72,50 @@ void main() {
     await next.load();
     expect(next.lastSpecies, Species.house);
     expect(next.favourite, Species.house);
+  });
+
+  test('deleting waits for autosave and keeps species history', () async {
+    final storage = MemoryStore();
+    final device = Device(storage);
+    final colony = Colony('Twig', Species.bull, 1);
+    await device.enterColony(colony);
+    final autosave = device.save(colony);
+    expect(await device.deleteColony(colony), isTrue);
+    await autosave;
+    final reopened = Device(storage);
+    await reopened.load();
+    expect(reopened.saved, isNull);
+    expect(reopened.favourite, Species.bull);
+  });
+
+  test('a stale menu cannot delete a different colony', () async {
+    final storage = MemoryStore();
+    final first = Device(storage);
+    final colony = Colony('Twig', Species.bull, 1);
+    await first.save(colony);
+    await Device(storage).save(Colony('Twig', Species.bull, 2));
+    expect(await first.deleteColony(colony), isFalse);
+    final reopened = Device(storage);
+    await reopened.load();
+    expect(reopened.saved!.seed, 2);
+  });
+
+  testWidgets('failed deletion leaves the colony playable', (tester) async {
+    final storage = MemoryStore(failRemoval: true);
+    final device = Device(storage)..sound = false;
+    final colony = Colony('Twig', Species.bull, 1);
+    await device.enterColony(colony);
+    await tester.pumpWidget(AntLife(device: device));
+    await tester.pump(const Duration(seconds: 4));
+    for (final text in ['Delete colony', 'Delete forever']) {
+      await tester.tap(find.text(text));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    expect(find.textContaining('Couldn’t delete Twig'), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(device.saved, same(colony));
+    expect(storage.values, contains(Device.key));
   });
 
   testWidgets('favourite comes first, search changes preview and colony', (
@@ -112,6 +164,39 @@ void main() {
   });
 
   for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+    testWidgets('keep or delete a colony from the menu with ${kind.name}', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = kind == PointerDeviceKind.touch
+          ? const Size(800, 1024)
+          : const Size(1280, 720);
+      addTearDown(tester.view.reset);
+      final device = Device();
+      final colony = Colony('Twig', Species.bull, 5);
+      await device.enterColony(colony);
+      await tester.pumpWidget(AntLife(device: device));
+      await tester.pump(const Duration(seconds: 4));
+      Future<void> tap(String text) async {
+        await tester.tap(find.text(text), kind: kind);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      await tap('Delete colony');
+      expect(find.text('Twig  •  Bull ant'), findsOneWidget);
+      await tap('Keep colony');
+      expect(device.saved, same(colony));
+      await tap('Delete colony');
+      await tap('Delete forever');
+      expect(device.saved, isNull);
+      expect(find.byType(QueenCover), findsNothing);
+      expect(find.text('Delete colony'), findsNothing);
+      expect(find.text('Continue'), findsNothing);
+      await tap('Play');
+      expect(find.text('Start colony'), findsOneWidget);
+    });
+
     testWidgets('cover resumes the saved colony with ${kind.name}', (
       tester,
     ) async {
