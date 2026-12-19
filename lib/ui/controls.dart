@@ -216,19 +216,14 @@ Future<void> guide(BuildContext context) => showDialog<void>(
   builder: (context) => GamePanel('How to play', [
     for (final (icon, title, body) in [
       (
-        Icons.grid_view_rounded,
-        'Play 2D with a weaver queen',
-        'Steer with the joystick, arrows or WASD. Tap Dig or press Space once per short step. Watch 10 grains fly! Tap Acid or press F to shoot through soil. Tap Egg or press E to hatch a worker in five seconds.',
-      ),
-      (
         Icons.construction_rounded,
-        'Play 3D in the forest',
+        'Explore the forest',
         'Use the joystick, WASD or arrows inside your nest. Point the gold arrow at dirt and press Space or tap Tunnel once. Your ant tosses 10 grains and stops. Press once per scoop. Eight scoops finish a new tunnel.',
       ),
       (
         Icons.arrow_downward_rounded,
         'Moby Blast',
-        'Tap Moby Blast or press Shift + Down Arrow to dig down one level. In 2D you go straight down. In 3D, aim at soil to open a sloping tunnel to a deeper room.',
+        'Point at soil and tap Shift or Dig down for one short scoop. Tap Moby Blast or press Shift + Down Arrow to dig down a whole level.',
       ),
       (
         Icons.shield_rounded,

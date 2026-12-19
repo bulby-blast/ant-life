@@ -1,10 +1,10 @@
 # Playing Ant Life
 
-For the 2D weaver nest, see [Play 2D](../README.md#play-2d). This guide covers the 3D forest. Celebrate your first 25 hatchlings and keep growing.
+Celebrate your first 25 hatchlings and keep growing.
 
 ## Choose your colony
 
-Wait three seconds or press **Continue** to skip the splash. Choose **Play 3D** and enter an ant nickname or leave the name blank for Explorer. Other players see this nickname on the map. Tap a picture or type a common or scientific name in the species box to preview your queen.
+Wait three seconds or press **Continue** to skip the splash. Choose **Play** and enter an ant nickname or leave the name blank for Explorer. Other players see this nickname on the map. Tap a picture or type a common or scientific name in the species box to preview your queen.
 
 - The [green weaver](https://daf.nt.gov.au/publications/publications-search/publications-database/primary-industry/plant_pest/ent2-ants-household-garden.pdf#page=3) has a golden body and a green abdomen.
 - The [bull ant](https://australian.museum/learn/animals/insects/bull-ants/) has big eyes and long jaws. It is the largest choice.
@@ -12,7 +12,7 @@ Wait three seconds or press **Continue** to skip the splash. Choose **Play 3D** 
 
 Try typing **Myrmecia gulosa** for the [red bull ant](https://ausemade.com.au/flora-fauna/fauna/insects/formicidae/myrmecia-gulosa-red-bull-ant/), **Oecophylla smaragdina** for the green weaver or **Tapinoma sessile** for the odorous house ant. The size differences are scaled down for play. All three types can dig underground.
 
-Your most-played species comes first and is selected when you open the picker. Starting or continuing a game counts once on this device. A 2D game counts as a green weaver play. Tap the big queen on the cover to continue your last 2D or 3D game, even during the splash.
+Your most-played species comes first and is selected when you open the picker. Starting or continuing a game counts once on this device. Tap the big queen on the cover to continue your last game, even during the splash.
 
 ## Find real players
 
@@ -43,7 +43,8 @@ Hover over a picture or hold it on a tablet for a hint. Selecting an ant lets yo
 - **Camera** turns when you drag the scene. Pinch or scroll to zoom. Use **Nest** and **Surface** to change views after digging. Tap the house or press Home to send selected ants back to the first chamber. Before digging, they return to the starting point. If a wall blocks the way, open it to let them through.
 - **Pin** sends the team to a spot on the surface or in an open chamber. They wait there for two game seconds.
 - **Shovel** starts the first chamber. After that, choose a + to dig a new chamber or widen an existing one. One ant digs eight grains in about six game seconds. Each toss adds to the team’s total. Extra diggers help it finish sooner. Each widening adds an egg space, even in a busy room.
-- **Moby Blast** or **Shift + Down Arrow** digs down one level. From the surface you enter your first chamber. Underground, aim at dirt and use Moby Blast to open a downhill passage to the next room. Your ant stops there. In 2D, Moby Blast moves one square straight down.
+- **Dig down** or a tap of **Shift** takes one scoop of 10 grains downhill and stops. Release Shift to dig. A Shift shortcut or drag skips the scoop.
+- **Moby Blast** or **Shift + Down Arrow** digs down one level. From the surface you enter your first chamber. Underground, aim at dirt and use Moby Blast to open a downhill passage to the next room. Your ant stops there.
 - **Tunnel** or **Space** takes one scoop of 10 grains under your lead ant. Watch the grains fly out to the sides. Your ant moves a short step and stops, even if you hold Space. Press again for each new scoop. Eight scoops finish a fresh chamber. Steer or turn the camera to aim the gold arrow at dirt. Tap an open room to move there and start another branch. You can keep going beyond the eight starter sites.
 - **Wall** or **Space** closes an open passage in the direction of the gold arrow. Your ants wait at a blocked passage. Face it and use **Dig wall** or **Space** to dig out three grains and open it from either side.
 - **Egg** tells the queen to lay one egg per tap. She uses one food and one water when she has both, and keeps laying when supplies run out. Extra eggs stack in the first chamber. Each egg takes 60 game seconds to hatch. The egg button counts down 25 game seconds until the queen can lay another. Each queen recharges separately. With several queens selected, the button uses a queen who is ready. A stack shows the egg count and the time until the next hatch. Every fifth egg is a gold army egg. A new queen hatches every 5 to 10 eggs. All queens can lay eggs, including queens that join you when you win a nest.

@@ -14,14 +14,13 @@ class QueenCover extends StatelessWidget {
   });
 
   final Species species;
-  final String? name;
+  final String name;
   final VoidCallback onPlay;
 
   @override
   Widget build(BuildContext context) {
-    final mode = name == null ? '2D' : '3D';
     return Semantics(
-      label: 'Resume ${name ?? species.title} in $mode',
+      label: 'Resume $name, ${species.title}',
       button: true,
       excludeSemantics: true,
       child: Material(
@@ -69,7 +68,7 @@ class QueenCover extends StatelessWidget {
                   ),
                   Positioned(
                     top: 43,
-                    child: Text('LAST PLAYED  •  $mode', style: label(18, ink)),
+                    child: Text('LAST PLAYED', style: label(18, ink)),
                   ),
                   Positioned(
                     top: 71,
@@ -99,7 +98,7 @@ class QueenCover extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  name ?? 'Play 2D',
+                                  name,
                                   style: label(28),
                                   overflow: TextOverflow.ellipsis,
                                 ),

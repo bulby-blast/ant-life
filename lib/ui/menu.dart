@@ -5,14 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../art/pollen.dart';
 import '../game/colony.dart';
-import '../game/weaver.dart';
 import '../services/device.dart';
 import '../services/install.dart';
 import 'choose_queen.dart';
 import 'controls.dart';
 import 'play.dart';
 import 'queen_cover.dart';
-import 'weaver_play.dart';
 
 class Menu extends StatefulWidget {
   const Menu({required this.device, super.key});
@@ -92,24 +90,12 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
     if (mounted) setState(() {});
   }
 
-  Future<void> startWeaver() async {
-    unawaited(device.play());
-    final nest = device.weaver ?? WeaverNest();
-    unawaited(device.enterWeaver(nest));
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => WeaverPlay(nest: nest, device: device),
-      ),
-    );
-    if (mounted) setState(() {});
-  }
-
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final portrait = size.width < size.height * .95;
-    final last = device.lastSpecies;
-    final stacked = portrait && last != null;
+    final saved = device.saved;
+    final stacked = portrait && saved != null;
     final diameter = portrait
         ? min(size.width * .76, size.height * .36)
         : min(size.width * .43, size.height * .72);
@@ -124,12 +110,11 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
     );
     final h = (width * .124).clamp(46.0, 72.0);
     final space = (width * .038).clamp(12.0, 24.0);
-    final saved = device.saved;
     return Scaffold(
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (last != null)
+          if (saved != null)
             // Only use the forest half when the saved queen takes centre stage.
             FittedBox(
               fit: BoxFit.cover,
@@ -166,7 +151,7 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
           SafeArea(
             child: Stack(
               children: [
-                if (last != null)
+                if (saved != null)
                   Positioned(
                     top: portrait ? 78 : max(76, (size.height - diameter) * .5),
                     left: portrait
@@ -175,15 +160,11 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
                     width: diameter,
                     height: diameter,
                     child: QueenCover(
-                      species: last,
-                      name: device.resume2D ? null : saved?.name,
+                      species: saved.species,
+                      name: saved.name,
                       onPlay: () {
                         if (splash) skip();
-                        if (device.resume2D) {
-                          startWeaver();
-                        } else {
-                          start(saved);
-                        }
+                        start(saved);
                       },
                     ),
                   ),
@@ -227,27 +208,17 @@ class _MenuState extends State<Menu> with SingleTickerProviderStateMixin {
                               SizedBox(height: h * .55),
                             ] else ...[
                               GameButton(
-                                device.weaver == null
-                                    ? 'Play 2D'
-                                    : 'Continue 2D',
-                                startWeaver,
+                                saved == null ? 'Play' : 'Continue',
+                                () => start(saved),
                                 icon: Icons.play_arrow_rounded,
                                 primary: true,
                                 width: width * .63,
                                 height: h,
                               ),
                               SizedBox(height: space),
-                              GameButton(
-                                saved == null ? 'Play 3D' : 'Continue 3D',
-                                () => start(saved),
-                                icon: Icons.view_in_ar_rounded,
-                                width: width * .63,
-                                height: h * .84,
-                              ),
-                              SizedBox(height: space),
                               if (saved != null) ...[
                                 GameButton(
-                                  'New 3D colony',
+                                  'New colony',
                                   start,
                                   icon: Icons.add_rounded,
                                   width: width * .63,

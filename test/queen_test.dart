@@ -1,14 +1,12 @@
 import 'package:ant_life/art/insects.dart';
 import 'package:ant_life/game/colony.dart';
 import 'package:ant_life/game/nest.dart';
-import 'package:ant_life/game/weaver.dart';
 import 'package:ant_life/main.dart';
 import 'package:ant_life/services/device.dart';
 import 'package:ant_life/ui/choose_queen.dart';
 import 'package:ant_life/ui/controls.dart';
 import 'package:ant_life/ui/play.dart';
 import 'package:ant_life/ui/queen_cover.dart';
-import 'package:ant_life/ui/weaver_play.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,15 +53,8 @@ void main() {
     await next.load();
     expect(next.lastSpecies, Species.house);
     expect(next.favourite, Species.bull);
-    await next.enterWeaver(WeaverNest());
-    final again = Device(storage);
-    await again.load();
-    expect(again.resume2D, isTrue);
-    expect(again.lastSpecies, Species.weaver);
-    expect(again.favourite, Species.bull);
-    await again.enterColony(again.saved!);
-    expect(again.resume2D, isFalse);
-    expect(again.favourite, Species.house);
+    await next.enterColony(next.saved!);
+    expect(next.favourite, Species.house);
   });
 
   test('existing saves work without play history', () async {
@@ -88,7 +79,7 @@ void main() {
     await device.enterColony(Colony('Bud', Species.weaver, 2));
     await tester.pumpWidget(AntLife(device: device));
     await tester.pump(const Duration(seconds: 4));
-    await tester.tap(find.text('New 3D colony'));
+    await tester.tap(find.text('New colony'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     Iterable<QueenPortrait> portraits() => tester
@@ -120,45 +111,29 @@ void main() {
     expect(device.saved!.species, Species.house);
   });
 
-  for (final in2D in [false, true]) {
-    testWidgets(
-      'cover resumes the last save with both modes available (2D = $in2D)',
-      (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = in2D
-            ? const Size(800, 1024)
-            : const Size(1280, 720);
-        addTearDown(tester.view.reset);
-        final device = Device();
-        final nest = WeaverNest();
-        final colony = Colony('Twig', Species.bull, 5);
-        await device.enterWeaver(nest);
-        await device.enterColony(colony);
-        if (in2D) await device.enterWeaver(nest);
-        await tester.pumpWidget(AntLife(device: device));
-        if (in2D) await tester.pump(const Duration(seconds: 4));
-        final cover = find.byType(QueenCover);
-        expect(
-          tester.widget<QueenCover>(cover).species,
-          in2D ? Species.weaver : Species.bull,
-        );
-        await tester.tap(
-          cover,
-          kind: in2D ? PointerDeviceKind.touch : PointerDeviceKind.mouse,
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        if (in2D) {
-          expect(
-            tester.widget<WeaverPlay>(find.byType(WeaverPlay)).nest,
-            same(nest),
-          );
-        } else {
-          expect(tester.widget<Play>(find.byType(Play)).colony, same(colony));
-        }
-        expect(device.saved, same(colony));
-        expect(device.weaver, same(nest));
-      },
-    );
+  for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+    testWidgets('cover resumes the saved colony with ${kind.name}', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = kind == PointerDeviceKind.touch
+          ? const Size(800, 1024)
+          : const Size(1280, 720);
+      addTearDown(tester.view.reset);
+      final device = Device();
+      final colony = Colony('Twig', Species.bull, 5);
+      await device.enterColony(colony);
+      await tester.pumpWidget(AntLife(device: device));
+      if (kind == PointerDeviceKind.touch) {
+        await tester.pump(const Duration(seconds: 4));
+      }
+      final cover = find.byType(QueenCover);
+      expect(tester.widget<QueenCover>(cover).species, Species.bull);
+      await tester.tap(cover, kind: kind);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.widget<Play>(find.byType(Play)).colony, same(colony));
+      expect(device.saved, same(colony));
+    });
   }
 }

@@ -37,7 +37,7 @@ void main() {
         } else {
           await step(3001);
         }
-        await tap('Play 3D');
+        await tap('Play');
         await tap('Bull ant');
         await tap('Start colony');
         await step();
@@ -81,7 +81,7 @@ void main() {
         await tester.tap(find.byTooltip('Pause'), kind: kind);
         await step();
         await tap('Main menu');
-        await tap('Continue 3D');
+        await tap('Continue');
         expect(device.saved, same(game));
         expect(tester.takeException(), isNull);
       },

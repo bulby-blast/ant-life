@@ -12,6 +12,43 @@ void main() {
   late Colony game;
   setUp(() => game = Colony('Garden', Species.weaver, 12));
 
+  test('Small downhill scoops keep their slope and stop between taps', () {
+    startInNest(game);
+    final start = game.queen.at;
+    for (var i = 1; i <= Colony.chamberGrains; i++) {
+      final before = game.queen.at;
+      game.digStep(game.queen, heading: 0, down: true);
+      game.advance(const Duration(seconds: 1));
+      final end = game.queen.at;
+      expect(end.distanceTo(before), lessThanOrEqualTo(45));
+      expect(
+        end.y,
+        closeTo(start.y + Tunnels.levelDepth * i / Colony.chamberGrains, .001),
+      );
+      expect(game.slots, i == Colony.chamberGrains ? 2 : 1);
+      game = decodeColony(encodeColony(game));
+      game.advance(const Duration(seconds: 1));
+      expect(game.queen.at, end);
+    }
+    game.digStep(game.queen, heading: 3.14159, down: true);
+    expect(game.walls, isEmpty);
+    expect(game.queen.job?.digging, isNot(true));
+  });
+
+  test('A short dig does not order a walk into an existing room', () {
+    startInNest(game);
+    final origin = game.queen.at;
+    // A nearby room on another branch has no direct doorway here.
+    final other = game.addRoom(origin + const Spot(0, 0, 285), 0);
+    game.addRoom(origin + const Spot(285, Tunnels.levelDepth), other);
+    game.queen.job = Job(Duty.roam, 0);
+    game.digStep(game.queen, heading: 0, down: true);
+    game.advance(const Duration(seconds: 2));
+    expect(game.queen.at, origin);
+    expect(game.soil, isEmpty);
+    expect(game.walls, isEmpty);
+  });
+
   test('Moby Blast deepens a partial tunnel and resumes after saving', () {
     startInNest(game);
     game.digStep(game.queen, heading: 0);

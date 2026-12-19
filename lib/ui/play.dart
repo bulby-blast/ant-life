@@ -16,6 +16,7 @@ import '../game/visit.dart';
 import '../services/device.dart';
 import '../services/friends.dart';
 import 'controls.dart';
+import 'dig_focus.dart';
 import 'hud.dart';
 import 'pause_panel.dart';
 import 'player_map.dart';
@@ -410,7 +411,7 @@ class _PlayState extends State<Play>
     defending = true;
   }
 
-  void _tunnel({bool blast = false}) {
+  void _tunnel({bool blast = false, bool down = false}) {
     if (selection.ants.isEmpty) return;
     if (watching != null) _show(true);
     follow = selection.ants.first;
@@ -425,7 +426,7 @@ class _PlayState extends State<Play>
     if (blast) {
       game.mobyBlast(follow, heading: heading);
     } else {
-      game.digStep(follow, heading: heading);
+      game.digStep(follow, heading: heading, down: down);
     }
     order = Order.select;
     aim = null;
@@ -960,8 +961,8 @@ class _PlayState extends State<Play>
             const SingleActivator(LogicalKeyboardKey.keyM): () =>
                 _pause(map: true),
           },
-          child: Focus(
-            autofocus: true,
+          child: DigFocus(
+            onShiftTap: () => _tunnel(down: true),
             onKeyEvent: (_, event) {
               if (event.logicalKey != LogicalKeyboardKey.arrowDown) {
                 return KeyEventResult.ignored;
@@ -990,13 +991,27 @@ class _PlayState extends State<Play>
                   Positioned(
                     right: 18,
                     bottom: tiny ? 306 : 214,
-                    child: GameButton(
-                      'Moby Blast',
-                      () => _tunnel(blast: true),
-                      hint: 'Moby Blast (Shift + Down Arrow)',
-                      icon: Icons.arrow_downward_rounded,
-                      width: 152,
-                      height: 46,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        GameButton(
+                          'Dig down',
+                          () => _tunnel(down: true),
+                          hint: 'Dig down one scoop (Shift)',
+                          icon: Icons.expand_more_rounded,
+                          width: 128,
+                          height: 46,
+                        ),
+                        const SizedBox(height: 10),
+                        GameButton(
+                          'Moby Blast',
+                          () => _tunnel(blast: true),
+                          hint: 'Moby Blast (Shift + Down Arrow)',
+                          icon: Icons.arrow_downward_rounded,
+                          width: 152,
+                          height: 46,
+                        ),
+                      ],
                     ),
                   ),
                 if (watching == null && selection.ants.isNotEmpty)

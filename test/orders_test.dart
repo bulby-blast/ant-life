@@ -60,6 +60,36 @@ void main() {
     final mouse = kind == PointerDeviceKind.mouse;
     final size = mouse ? const Size(1200, 700) : const Size(800, 1024);
 
+    testWidgets('One small downhill scoop by ${kind.name}', (tester) async {
+      final game = Colony('Slope', Species.weaver, 42);
+      final play = Controls(tester, kind);
+      await play.start(game, size);
+      for (final key in [
+        LogicalKeyboardKey.shiftLeft,
+        LogicalKeyboardKey.shiftRight,
+      ]) {
+        final before = game.queen.at;
+        final count = game.soil.length;
+        if (mouse) {
+          await tester.sendKeyDownEvent(key);
+          await tester.sendKeyRepeatEvent(key);
+          await play.step(900);
+          expect(game.queen.at, before);
+          expect(game.soil, hasLength(count));
+          await tester.sendKeyUpEvent(key);
+        } else {
+          await play.tool('Dig down one scoop (Shift)');
+        }
+        await play.step(1000);
+        final stopped = game.queen.at;
+        expect(stopped.y - before.y, inInclusiveRange(1, 20));
+        expect(game.soil, hasLength(count + 10));
+        await play.step(1000);
+        expect(game.queen.at, stopped);
+        expect(game.slots, 0);
+      }
+    });
+
     testWidgets('Moby Blast descends once per press by ${kind.name}', (
       tester,
     ) async {
@@ -72,10 +102,8 @@ void main() {
       ]) {
         final before = game.queen.at;
         if (mouse) {
-          await tester.sendKeyEvent(key);
-          expect(game.queen.job?.blasting, isNot(true));
           await tester.sendKeyDownEvent(key);
-          expect(game.queen.job?.blasting, isNot(true));
+          expect(game.queen.job?.digging, isNot(true));
           await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
         } else {
           await play.tool('Moby Blast (Shift + Down Arrow)');
@@ -636,7 +664,7 @@ void main() {
         await play.tool('Add or remove ants');
       }
       expect(play.scene.selected, {left, game.queen});
-      expect(game.ants.any((a) => a.job?.blasting == true), isFalse);
+      expect(game.ants.any((a) => a.job?.digging == true), isFalse);
       await play.tool('Move');
       await tester.tapAt(cam.screen(game.center(2)), kind: kind);
       await play.step();

@@ -107,9 +107,13 @@ extension Tunnels on Colony {
 
   // Space and Tunnel both take just one scoop. Holding the key never
   // queues more work. The shovel can still finish an entire chamber.
-  void digStep(Ant ant, {required double heading}) {
+  void digStep(Ant ant, {required double heading, bool down = false}) {
     if (ant.defeated || ant.job?.blasting == true) return;
-    if (ant.job?.digging != true) tunnel(ant, heading: heading);
+    if (down) {
+      if (!_prepareDescent(ant, heading, enterOpen: false)) return;
+    } else if (ant.job?.digging != true) {
+      tunnel(ant, heading: heading);
+    }
     final job = ant.job;
     if (job == null || job.duty != Duty.dig || job.scoopTick != 0) return;
     if (job.room < 0) {
@@ -130,10 +134,18 @@ extension Tunnels on Colony {
 
   // One blast clears the rest of a shaft or opens one downhill passage.
   void mobyBlast(Ant ant, {required double heading}) {
-    if (ant.defeated) return;
+    if (ant.defeated || !_prepareDescent(ant, heading)) return;
+    ant.path.clear();
+    ant.job!
+      ..blasting = true
+      ..scoopsLeft = 1;
+  }
+
+  // Both downward actions use the same slope and keep partial progress.
+  bool _prepareDescent(Ant ant, double heading, {bool enterOpen = true}) {
     final current = ant.job;
     if (current != null && current.digging) {
-      if (!current.waitingForGrain || current.duty != Duty.dig) return;
+      if (!current.waitingForGrain || current.duty != Duty.dig) return false;
       // A partly dug branch is still closed. Aim its far end one level lower.
       final i = current.room;
       if (i >= starterSites.length) {
@@ -145,20 +157,20 @@ extension Tunnels on Colony {
       }
     } else {
       if (facingTunnel(ant, Spot(cos(heading), 0, sin(heading))) != null) {
-        say('Point at dirt to use Moby Blast.');
-        return;
+        say('Point at dirt to dig down.');
+        return false;
       }
-      tunnel(ant, heading: heading, down: true);
+      tunnel(ant, heading: heading, down: true, enterOpen: enterOpen);
     }
-    final job = ant.job;
-    if (job == null || job.duty != Duty.dig) return;
-    ant.path.clear();
-    job
-      ..blasting = true
-      ..scoopsLeft = 1;
+    return ant.job?.duty == Duty.dig;
   }
 
-  void tunnel(Ant ant, {double? heading, bool down = false}) {
+  void tunnel(
+    Ant ant, {
+    double? heading,
+    bool down = false,
+    bool enterOpen = true,
+  }) {
     if (ant.defeated || ant.job?.digging == true) return;
     final angle = heading ?? ant.heading;
     final direction = Spot(cos(angle), 0, sin(angle));
@@ -167,6 +179,15 @@ extension Tunnels on Colony {
       _toggleWall(ant, edge);
       return;
     }
+    void enter(int room) {
+      if (!enterOpen) {
+        say('That room is already open. Aim at dirt to dig down.');
+        return;
+      }
+      ant.job = null;
+      ant.go(room);
+    }
+
     ant.heading = angle;
     if (ant.room < 0) {
       final start = ground(ant.at.x, ant.at.z);
@@ -174,8 +195,7 @@ extension Tunnels on Colony {
         if (capacity.first == 0) {
           dig(ant, 0);
         } else {
-          ant.job = null;
-          ant.go(0);
+          enter(0);
         }
       } else {
         ant.path.clear();
@@ -193,8 +213,7 @@ extension Tunnels on Colony {
     for (final i in sites.asMap().keys) {
       if (center(i).distanceTo(target) >= 115) continue;
       if (capacity[i] > 0) {
-        ant.job = null;
-        ant.go(i);
+        enter(i);
         return;
       }
       if (i >= starterSites.length && sites[i].parent == ant.room) {

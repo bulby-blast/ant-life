@@ -242,7 +242,7 @@ Future<void> main(List<String> args) async {
     );
   } else {
     stdout.writeln(
-      'Open http://127.0.0.1:${server.port}/ and choose Play 3D → Map → Players.',
+      'Open http://127.0.0.1:${server.port}/ and choose Play → Map → Players.',
     );
     if (lan) {
       for (final network in await NetworkInterface.list(

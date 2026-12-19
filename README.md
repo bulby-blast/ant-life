@@ -2,22 +2,11 @@
 
 **[Play Ant Life in your browser](https://bulby-blast.github.io/ant-life/)**
 
-Build an ant colony in 2D or 3D. This Flutter game runs in web browsers and on Android tablets. Each mode has its own local save. The 3D game also has a [shared player map](#play-together-on-wi-fi) when you run the room server. The GitHub Pages link above runs the solo game.
+Build an ant colony in a 3D forest. This Flutter game runs in web browsers and on Android tablets. The [shared player map](#play-together-on-wi-fi) works when you run the room server. The GitHub Pages link above runs the solo game.
 
-## Play 2D
+## How to play
 
-Choose **Play 2D** to start as a weaver queen. Steer with the joystick, arrow keys or WASD. The gold arrow shows which way you're facing.
-
-- Press **Space** or tap **Dig** once to scatter 10 grains of soil and move one short step. Your queen stops even if you hold the button. Press again to dig farther.
-- Press **Shift + Down Arrow** or tap **Moby Blast** to dig one space straight down, even if the queen is facing sideways.
-- Press **F** or tap **Acid** to fire a spray of green acid and soil. It breaks through the first patch of dirt it hits.
-- Press **E** or tap **Egg** to lay an egg. Watch it count down for five seconds, then hatch into a worker that explores your nest.
-
-Use the magnifying glass to see more of your nest. Choose **Continue 2D** to return to it.
-
-## Play 3D
-
-Choose **Play 3D**, pick a queen and select **Start colony**. Tap or click the **shovel** once. Watch the queen lift and toss eight grains of soil to open her first chamber. This takes about six game seconds. Tap the **egg** or leave the queen resting in the chamber for five game seconds and she’ll lay it herself. Each queen waits 25 game seconds between eggs. To lay every egg yourself, open **Pause** and tap **Auto eggs on** to switch it off. Each egg takes one game minute to hatch. Watch for the gold army egg! Try the **1×** button to speed up time.
+Choose **Play**, pick a queen and select **Start colony**. Tap or click the **shovel** once. Watch the queen lift and toss eight grains of soil to open her first chamber. This takes about six game seconds. Tap the **egg** or leave the queen resting in the chamber for five game seconds and she’ll lay it herself. Each queen waits 25 game seconds between eggs. To lay every egg yourself, open **Pause** and tap **Auto eggs on** to switch it off. Each egg takes one game minute to hatch. Watch for the gold army egg! Try the **1×** button to speed up time.
 
 Drag to look around. Pinch or scroll to zoom. Steer with the joystick, WASD or the arrow keys. You can also tap the ground to walk there. Select **Acid** or press **F**, then tap a bug or a purple seed pod to fire. Tap **Acid** again to stop aiming. The house sends your selected ants home. Press **X** or tap **Deselect** to let go of them while they finish their orders. **Nest** and **Surface** change the camera view.
 
@@ -25,7 +14,7 @@ The heart shows your lead ant’s lives. Workers start with 10, soldiers with 20
 
 Walk close to a rival guard and your ant will turn and bite automatically. Steer away to escape. To chase a particular guard, choose the **sword** or press **E**, then tap the guard. You can also use the sword to bite open a purple seed pod or attack a red flag.
 
-Press **Shift + Down Arrow** or tap **Moby Blast** to dig down one level. From the surface you enter the first chamber. Underground, point the gold arrow at dirt to blast a sloping tunnel to a deeper room. Hold **Shift** and drag to select a group.
+Tap **Shift** or **Dig down** for one scoop downhill. Press **Shift + Down Arrow** or tap **Moby Blast** to dig down one level. From the surface you enter the first chamber. Underground, point the gold arrow at dirt to blast a sloping tunnel to a deeper room. Hold **Shift** and drag to select a group.
 
 Press **Space** or tap **Tunnel** once to toss 10 grains of soil and take a small step. Your ant waits for the next press. Eight scoops complete a fresh tunnel. Move underground with WASD, the arrow keys or the joystick. Point the gold arrow at dirt to dig farther. At an open passage, **Space** builds a wall. Press again to dig through it. A queen hatches every 5 to 10 eggs. Tap the crown to switch queens.
 
@@ -51,7 +40,7 @@ dart run tool/friends_server.dart --lan
 ```
 
 1. Use a trusted network. On each device, open the same network link printed in the terminal. Keep the terminal open. The link starting with 127.0.0.1 only works on the computer running the server.
-2. Choose **Play 3D → Map → Players**. Pick different nicknames. One person chooses **Create room**. Up to five others enter the six-character code and choose **Join**. Give the code only to people you know.
+2. Choose **Play → Map → Players**. Pick different nicknames. One person chooses **Create room**. Up to five others enter the six-character code and choose **Join**. Give the code only to people you know.
 3. Tap or click a name and choose **Friend**. The other player gets “Can you friend me?” Choose **Yes** to connect the colonies or **No** to decline.
 4. Follow the green line on the player map. Choose your friend’s name and **Send help** to give them 2 extra food and 2 extra water. You can send help once every 30 real seconds. Try it while your friend watches their food count.
 
