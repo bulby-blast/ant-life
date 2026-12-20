@@ -15,9 +15,11 @@ class ColonyBar extends StatelessWidget {
     this.onSpeed,
     this.onMap,
     this.onPause, {
+    required this.online,
     super.key,
   });
   final Colony game;
+  final Widget online;
   final int speed;
   final VoidCallback onSpeed, onMap, onPause;
 
@@ -30,8 +32,8 @@ class ColonyBar extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerLeft,
             child: Container(
-              height: 52,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               decoration: panel(),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
@@ -52,7 +54,7 @@ class ColonyBar extends StatelessWidget {
                       (Icons.emoji_events_rounded, 'Wins', '${game.victories}'),
                     ])
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 7),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: Tooltip(
                           message: title,
                           child: Row(
@@ -64,11 +66,11 @@ class ColonyBar extends StatelessWidget {
                                     : icon == Icons.restaurant_rounded
                                     ? const Color(0xffff9384)
                                     : gold,
-                                size: 24,
+                                size: 16,
                               ),
-                              const SizedBox(width: 5),
-                              if (wide) Text('$title ', style: label(16, mint)),
-                              Text(value, style: label(19)),
+                              const SizedBox(width: 3),
+                              if (wide) Text('$title ', style: label(12, mint)),
+                              Text(value, style: label(13)),
                             ],
                           ),
                         ),
@@ -79,26 +81,28 @@ class ColonyBar extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 6),
+        online,
+        const SizedBox(width: 6),
         GameButton(
           '$speed×',
           onSpeed,
-          height: 48,
-          width: 62,
+          height: 32,
+          width: 44,
           hint: 'Change speed',
           primary: speed > 1,
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 6),
         GameButton(
           wide ? 'Map' : '',
           onMap,
-          height: 48,
-          width: wide ? 112 : 48,
+          height: 32,
+          width: wide ? 72 : 34,
           hint: 'World map',
           icon: Icons.map_rounded,
         ),
-        const SizedBox(width: 10),
-        ToolButton(Icons.pause_rounded, 'Pause', onPause, size: 48),
+        const SizedBox(width: 6),
+        ToolButton(Icons.pause_rounded, 'Pause', onPause, size: 32),
       ],
     );
   }
@@ -126,18 +130,22 @@ class ActionDock extends StatelessWidget {
     this.selection,
     this.order,
     this.onAction, {
+    required this.open,
+    required this.toggle,
     super.key,
   });
   final Colony game;
   final Selection selection;
   final Order order;
   final ValueChanged<ActionKey> onAction;
+  final bool open;
+  final VoidCallback toggle;
 
   @override
   Widget build(BuildContext context) {
     final ants = selection.ants;
     final width = MediaQuery.sizeOf(context).width;
-    final size = ((width - 120) / 13).clamp(46.0, 56.0);
+    final size = ((width - 90) / 13).clamp(32.0, 38.0);
     final queens = ants.where((a) => a.caste == Caste.queen);
     final ready = queens.any(game.canLayWith);
     final waits = queens
@@ -200,140 +208,167 @@ class ActionDock extends StatelessWidget {
     }
 
     Widget picture(PictureKind key) =>
-        CustomPaint(size: const Size.square(34), painter: ActionPicture(key));
+        CustomPaint(size: const Size.square(23), painter: ActionPicture(key));
+    final lead = ants.firstOrNull;
+    final hint =
+        open ||
+        order != Order.select ||
+        selection.adding ||
+        lead?.job?.digging == true ||
+        lead?.defeated == true ||
+        game.tick < game.messageUntil ||
+        game.invasion != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
-          decoration: BoxDecoration(
-            color: const Color(0xe8082018),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (ants.firstOrNull case final lead?) ...[
-                const Icon(
-                  Icons.favorite_rounded,
-                  color: Color(0xffff817c),
-                  size: 19,
-                ),
-                const SizedBox(width: 5),
-                Text('${lead.hp}/${lead.maximum}', style: label(16)),
-                const SizedBox(width: 12),
-              ],
-              Flexible(
-                child: Text(
-                  _hint(),
-                  style: label(width < 720 ? 14 : 16),
-                  textAlign: TextAlign.center,
-                ),
+        if (hint)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: panel(radius: 14),
+              child: Text(
+                _hint(),
+                style: label(12),
+                textAlign: TextAlign.center,
               ),
-            ],
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
         Wrap(
           alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 12,
+          spacing: 6,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            button(
-              ActionKey.queen,
-              'Select queen',
-              glyph: picture(PictureKind.queen),
+            GameButton(
+              open ? 'Hide' : 'Tools',
+              toggle,
+              icon: open ? Icons.close_rounded : Icons.apps_rounded,
+              hint: open ? 'Hide tools' : 'Show tools',
+              primary: !open,
+              width: 78,
+              height: 34,
             ),
-            button(
-              ActionKey.add,
-              'Add or remove ants',
-              icon: Icons.group_add_rounded,
-              highlight: selection.adding,
-              count: ants.length,
-            ),
-            button(ActionKey.all, 'Select all', icon: Icons.select_all_rounded),
-            if (active) ...[
-              button(
-                ActionKey.clear,
-                'Deselect ants (X)',
-                icon: Icons.deselect_rounded,
-              ),
-              button(
-                ActionKey.free,
-                'Return to automatic work',
-                icon: Icons.autorenew_rounded,
-              ),
-              button(
-                ActionKey.move,
-                'Move',
-                icon: Icons.place_rounded,
-                highlight: order == Order.move,
-              ),
-              button(
-                ActionKey.dig,
-                'Dig',
-                glyph: picture(PictureKind.dig),
-                highlight:
-                    order == Order.dig ||
-                    game.slots == 0 && game.digging.first == 0,
-              ),
-              if (queens.isNotEmpty)
-                button(
-                  ActionKey.lay,
-                  'Lay egg',
-                  icon: Icons.egg_rounded,
-                  count: recharge,
-                  enabled: ready,
-                  highlight: ready,
-                ),
-              if (worker)
-                button(
-                  ActionKey.carry,
-                  'Carry egg',
-                  glyph: picture(PictureKind.carry),
-                  enabled: game.canCarry,
-                  highlight: order == Order.carry,
-                ),
-              button(
-                ActionKey.food,
-                'Gather food',
-                glyph: picture(PictureKind.food),
-                highlight: game.food == 0,
-              ),
-              button(
-                ActionKey.water,
-                'Gather water',
-                glyph: picture(PictureKind.water),
-                highlight: game.water == 0,
-              ),
-              button(
-                ActionKey.attack,
-                'Attack',
-                glyph: picture(PictureKind.attack),
-                highlight: order == Order.attack,
-              ),
-              button(
-                ActionKey.shoot,
-                'Shoot acid',
-                glyph: Column(
+            if (lead != null && (open || lead.hp < lead.maximum))
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                decoration: panel(radius: 16),
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.science_rounded,
-                      size: size * .44,
-                      color: order == Order.aim ? ink : const Color(0xffd4ff57),
+                    const Icon(
+                      Icons.favorite_rounded,
+                      color: Color(0xffff817c),
+                      size: 14,
                     ),
-                    Text(
-                      'Acid',
-                      style: label(13, order == Order.aim ? ink : cream),
-                    ),
+                    const SizedBox(width: 3),
+                    Text('${lead.hp}/${lead.maximum}', style: label(12)),
                   ],
                 ),
-                highlight: order == Order.aim,
-                count: game.venomReady > game.tick
-                    ? game.seconds(game.venomReady)
-                    : null,
               ),
+            if (open) ...[
+              button(
+                ActionKey.queen,
+                'Select queen',
+                glyph: picture(PictureKind.queen),
+              ),
+              button(
+                ActionKey.add,
+                'Add or remove ants',
+                icon: Icons.group_add_rounded,
+                highlight: selection.adding,
+                count: ants.length,
+              ),
+              button(
+                ActionKey.all,
+                'Select all',
+                icon: Icons.select_all_rounded,
+              ),
+              if (active) ...[
+                button(
+                  ActionKey.clear,
+                  'Deselect ants (X)',
+                  icon: Icons.deselect_rounded,
+                ),
+                button(
+                  ActionKey.free,
+                  'Return to automatic work',
+                  icon: Icons.autorenew_rounded,
+                ),
+                button(
+                  ActionKey.move,
+                  'Move',
+                  icon: Icons.place_rounded,
+                  highlight: order == Order.move,
+                ),
+                button(
+                  ActionKey.dig,
+                  'Dig',
+                  glyph: picture(PictureKind.dig),
+                  highlight:
+                      order == Order.dig ||
+                      game.slots == 0 && game.digging.first == 0,
+                ),
+                if (queens.isNotEmpty)
+                  button(
+                    ActionKey.lay,
+                    'Lay egg',
+                    icon: Icons.egg_rounded,
+                    count: recharge,
+                    enabled: ready,
+                    highlight: ready,
+                  ),
+                if (worker)
+                  button(
+                    ActionKey.carry,
+                    'Carry egg',
+                    glyph: picture(PictureKind.carry),
+                    enabled: game.canCarry,
+                    highlight: order == Order.carry,
+                  ),
+                button(
+                  ActionKey.food,
+                  'Gather food',
+                  glyph: picture(PictureKind.food),
+                  highlight: game.food == 0,
+                ),
+                button(
+                  ActionKey.water,
+                  'Gather water',
+                  glyph: picture(PictureKind.water),
+                  highlight: game.water == 0,
+                ),
+                button(
+                  ActionKey.attack,
+                  'Attack',
+                  glyph: picture(PictureKind.attack),
+                  highlight: order == Order.attack,
+                ),
+                button(
+                  ActionKey.shoot,
+                  'Shoot acid',
+                  glyph: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.science_rounded,
+                        size: size * .44,
+                        color: order == Order.aim
+                            ? ink
+                            : const Color(0xffd4ff57),
+                      ),
+                      Text(
+                        'Acid',
+                        style: label(10, order == Order.aim ? ink : cream),
+                      ),
+                    ],
+                  ),
+                  highlight: order == Order.aim,
+                  count: game.venomReady > game.tick
+                      ? game.seconds(game.venomReady)
+                      : null,
+                ),
+              ],
             ],
           ],
         ),
@@ -374,7 +409,6 @@ class ActionDock extends StatelessWidget {
       return 'Tap an ant or use group + to select a team.';
     }
     if (selection.ants.first.job case final job? when job.digging) {
-      if (job.blasting) return 'Moby Blast  •  Digging down one level!';
       if (job.scoopsLeft != null) {
         final count = game.grainsDug(job);
         return job.waitingForGrain

@@ -112,32 +112,15 @@ void main() {
     final ant = game.queen;
     ant.at += const Spot(25, 0, 15);
     final start = ant.at;
-    game.mobyBlast(ant);
-    game.advance(const Duration(seconds: 2));
+    for (var i = 0; i < Colony.chamberGrains; i++) {
+      game.digStep(ant, heading: 0, down: true);
+      game.advance(const Duration(seconds: 1));
+    }
     expect(ant.at, start.above(-Tunnels.levelDepth));
     game.digStep(ant, heading: 0, up: true);
     game.advance(const Duration(seconds: 2));
     expect(ant.at, start);
     expect(ant.room, 0);
-  });
-
-  test('Moby Blast deepens a partial tunnel and resumes after saving', () {
-    startInNest(game);
-    game.digStep(game.queen, heading: 0);
-    game.advance(const Duration(seconds: 1));
-    game.mobyBlast(game.queen);
-    game.advance(const Duration(milliseconds: 500));
-    final resumed = decodeColony(encodeColony(game));
-    for (final colony in [game, resumed]) {
-      colony.advance(const Duration(seconds: 2));
-      expect(colony.queen.at.y, colony.center(0).y + Tunnels.levelDepth);
-      expect(colony.slots, 2);
-      expect(colony.queen.roaming, isTrue);
-      expect(colony.soil, hasLength(20));
-      colony.mobyBlast(colony.queen);
-      expect(colony.walls, isEmpty);
-    }
-    expect(encodeColony(resumed), encodeColony(game));
   });
 
   test('One short scoop throws ten grains, then waits across a save', () {
@@ -276,6 +259,27 @@ void main() {
     expect(game.queen.room, starterSites.length);
     expect(game.canLay, isTrue);
   });
+
+  test(
+    'Loading a retired instant dig preserves the nest and stops the order',
+    () {
+      startInNest(game);
+      game.digStep(game.queen, heading: 0, down: true);
+      final old = jsonDecode(encodeColony(game)) as Json;
+      final work = old['ants'][0]['work'] as Json;
+      work['blasting'] = true;
+      final room = work['room'] as int;
+      for (final grains in [0, Colony.chamberGrains]) {
+        old['grains'][room] = grains;
+        final loaded = decodeColony(jsonEncode(old));
+        loaded.advance(const Duration(seconds: 1));
+        expect(loaded.queen.at, game.queen.at);
+        expect(loaded.capacity[room], grains == 0 ? 0 : 1);
+        expect(loaded.queen.roaming, isTrue);
+        expect(encodeColony(loaded), isNot(contains('blasting')));
+      }
+    },
+  );
 
   test('Old half-finished chambers still have half their digging left', () {
     game.dig(game.queen, 0);

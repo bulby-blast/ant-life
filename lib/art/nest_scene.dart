@@ -226,6 +226,23 @@ class NestScene extends CustomPainter {
     }
     if (!outside) {
       _eggs(mesh);
+      if (game.meetingRoom case final room?) {
+        final hub = game.center(room);
+        for (final (i, visitor) in game.visitors.values.indexed) {
+          final angle = 2 * pi * i / game.visitors.length + game.tick / 140;
+          final feet = hub + Spot(48 * cos(angle), 0, 48 * sin(angle));
+          if (!camera.visible(feet, 75)) continue;
+          mesh.disc(feet, 32, 0xff74ffc0, inner: 29);
+          insect(
+            mesh,
+            bodyFrame(feet, angle + pi / 2, false),
+            visitor.species,
+            visitor.species.scale * .61,
+            game.tick * .34,
+            time: game.tick / 9,
+          );
+        }
+      }
       if (game.invasion case final wave?) {
         for (final raider in wave.squad) {
           if (!camera.visible(raider.at, 100)) continue;
@@ -421,6 +438,16 @@ class NestScene extends CustomPainter {
         } else if (order == Order.carry && game.canMoveTo(i)) {
           _label(canvas, site.at, '↓', button: true);
         } else if (order == Order.select) {
+          if (i == game.meetingRoom && camera.viewer == null) {
+            final visitors = game.visitors.values.map((v) => v.name);
+            _label(
+              canvas,
+              site.at.above(130),
+              visitors.isEmpty
+                  ? 'Meeting chamber'
+                  : visitors.take(3).join(' + '),
+            );
+          }
           final eggs = game.eggs.where((e) => e.room == i);
           if (eggs.isNotEmpty) {
             _label(

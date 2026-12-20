@@ -16,13 +16,17 @@ Your most-played species comes first and is selected when you open the picker. S
 
 ## Find real players
 
-Start a [Wi-Fi game](../README.md#play-together-on-wi-fi). Open **Map → Players** to create a room or join with its code. The map shows the nicknames of people in this room. **Colonies** still lists computer rivals.
+In a [Wi-Fi game](../README.md#play-together-on-wi-fi), tap the **online count** to see nicknames and ant types. The count includes you. Choose **Private room** to play with a code instead, or **Go offline** to leave the list. **Colonies** shows the computer rivals.
 
-Choose a name and tap **Friend**. Only the person receiving “Can you friend me?” can accept it. **Yes** opens a green supply route between your two hills. **No** blocks repeat requests from that player during this connection. Your ants stay in your own games.
+Tap **Friend** beside a nickname. Only the person receiving the request can accept it. **Yes** opens a green route between your hills on the **Nest map**. **No** blocks repeat requests from that player during this connection.
+
+Different species can work together. After you dig your first chamber, tap **Meet** in the online list to send your selected ants to the meeting chamber. A visiting friend appears as an ant of their species. For each team dig, both colonies dig four scoops each and both earn 2 food and 2 water.
 
 Choose a connected hill and tap **Send help**. Your friend gets 2 extra food and 2 extra water. The supplies are a bonus, so sending them costs you nothing. After 30 seconds you can help again. **Unlink** closes the route. If you leave the room or lose the connection, join again and make a new request.
 
 ## Pick your team
+
+Tap **Tools** or press **T** to open the action buttons. Tap **Hide**, press **T** again or touch the play area to close them.
 
 Tap or click an ant. Gold rings show which ants will get your next order. Tap again to cycle through ants that overlap.
 
@@ -46,7 +50,6 @@ Hover over a picture or hold it on a tablet for a hint. Selecting an ant lets yo
 - **Shovel** starts the first chamber. After that, choose a + to dig a new chamber or widen an existing one. One ant digs eight grains in about six game seconds. Each toss adds to the team’s total. Extra diggers help it finish sooner. Each widening adds an egg space, even in a busy room.
 - **Dig down** (Shift) and **Dig up** (Enter) take a straight vertical scoop of 10 grains. Shift digs on release so you can still hold it and drag to select ants.
 - **Diagonals** work for one scoop. Double-tap the Down arrow for left or the Up arrow for right. Release the arrow and press Shift to go down or Enter to go up. The angled buttons let you tap a direction directly. Holding an arrow steers as usual.
-- **Moby Blast** or **Shift + Down Arrow** digs down one level. From the surface you enter your first chamber. Underground, Moby Blast opens a vertical shaft. Your ant stops there.
 - **Tunnel** or **Space** takes one scoop of 10 grains under your lead ant. Watch the grains fly out to the sides. Your ant moves a short step and stops, even if you hold Space. Press again for each new scoop. Eight scoops finish a fresh chamber. Steer or turn the camera to aim the gold arrow at dirt. Tap an open room to move there and start another branch. You can keep going beyond the eight starter sites.
 - **Wall** or **Space** closes an open passage in the direction of the gold arrow. Your ants wait at a blocked passage. Face it and use **Dig wall** or **Space** to dig out three grains and open it from either side.
 - **Egg** tells the queen to lay one egg per tap. She uses one food and one water when she has both, and keeps laying when supplies run out. Extra eggs stack in the first chamber. Each egg takes 60 game seconds to hatch. The egg button counts down 25 game seconds until the queen can lay another. Each queen recharges separately. With several queens selected, the button uses a queen who is ready. A stack shows the egg count and the time until the next hatch. Every fifth egg is a gold army egg. A new queen hatches every 5 to 10 eggs. All queens can lay eggs, including queens that join you when you win a nest.

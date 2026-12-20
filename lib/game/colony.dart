@@ -80,6 +80,10 @@ class Colony {
   }
 
   final eggs = <Egg>[];
+  // Only the physical chamber persists. Visitors live on the room server.
+  int? meetingRoom;
+  final visitors = <int, ({String name, Species species})>{};
+  int scoops = 0;
   int tick = 0;
   int _remainder = 0;
   int laid = 0;

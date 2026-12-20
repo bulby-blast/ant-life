@@ -26,7 +26,7 @@ Try changing 300 to −300 in the target and the check. The queen will walk sout
 
 ## Multiplayer rooms
 
-The [Dart server](../tool/friends_server.dart) serves the web build and handles WebSockets at the friends endpoint. It keeps rooms in memory, checks requests and limits deliveries. Each connection owns one player. The [client](../lib/services/friends.dart) sends a nickname and colony counts. The server shares counts with accepted friends. It never needs the save file or a real-world location.
+The [Dart server](../tool/friends_server.dart) serves the web build and handles WebSockets at the friends endpoint. It keeps rooms in memory, checks requests and limits deliveries. Each connection owns one player. The [client](../lib/services/friends.dart) joins a shared clearing on startup. Private rooms have separate six-character codes. Each list shows nicknames and species. Only accepted friends see supply counts, meeting chamber visits and shared digging progress. The server tracks scoops per pair and rewards both players once they each reach the target. Only the chamber and earned supplies persist in the save. It never needs the save file or a real-world location.
 
 The web build uses its own server by default. The local development ports 8731 and 8732 use the loopback room server on 8733. For a separately hosted client or a native Android build, set the ANT_SERVER Dart define to your secure WebSocket URL ending in /friends. For a separate browser origin, set the server’s ANT_ORIGIN environment variable to that exact HTTPS origin. GitHub Pages alone cannot run the Dart process. The Wi-Fi setup is intended for a trusted network.
 

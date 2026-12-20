@@ -257,9 +257,6 @@ extension Work on Colony {
 
   bool _approachDirt(Ant ant, Job job) {
     final i = job.room;
-    if (job.blasting) {
-      return job.scoopTick == 0 || ant.step(i < 0 ? job.target! : center(i), 9);
-    }
     if (job.duty == Duty.digWall) {
       final mid = job.target!;
       final reach = 60 * modelScale(ant, species);
@@ -312,10 +309,11 @@ extension Work on Colony {
     if (job.scoopTick == Scoop.grab && job.manual) cue ??= Cue.dig;
     if (job.scoopTick == Scoop.release && grainsDug(job) < goal) {
       _toss(ant, job);
+      if (!wall) scoops++;
       if (shared) {
-        digging[i] = job.blasting ? goal : digging[i] + 1;
+        digging[i]++;
       } else {
-        job.grains = job.blasting ? goal : job.grains + 1;
+        job.grains++;
       }
     }
     if (job.scoopTick < Scoop.duration) return;

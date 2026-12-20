@@ -177,7 +177,6 @@ class Job {
   int? scoopsLeft;
   // A hand-dug surface shaft also remembers where this scoop stops.
   Spot? scoopTarget;
-  bool blasting = false;
   bool get waitingForGrain => scoopsLeft == 0;
   // Walls and shafts dug away from home have no shared chamber yet.
   int grains = 0;

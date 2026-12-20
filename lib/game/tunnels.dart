@@ -114,7 +114,7 @@ extension Tunnels on Colony {
     bool up = false,
     Spot sideways = const Spot(0, 0),
   }) {
-    if (ant.defeated || ant.job?.blasting == true) return;
+    if (ant.defeated) return;
     if (down || up) {
       if (!_prepareVertical(ant, up: up, sideways: sideways)) return;
     } else if (ant.job?.digging != true) {
@@ -148,7 +148,6 @@ extension Tunnels on Colony {
     Ant ant, {
     bool up = false,
     Spot sideways = const Spot(0, 0),
-    bool blast = false,
   }) {
     final current = ant.job;
     final diggingNow = current != null && current.digging;
@@ -177,16 +176,12 @@ extension Tunnels on Colony {
     final left = Colony.chamberGrains - count;
     final step =
         (sideways + Spot(0, up ? -1 : 1)) * (levelDepth / Colony.chamberGrains);
-    var end = at + step * left.toDouble();
-    if (blast && room >= 0) {
-      end = Spot(at.x, max(end.y, center(room).y + levelDepth), at.z);
-    }
+    final end = at + step * left.toDouble();
     final top = ground(end.x, end.z);
     final next = at + step;
     // A turn can take the digger back into the room it just left.
     final returning =
         room >= 0 &&
-        !blast &&
         (next.y - center(room).y).abs() < .01 &&
         next.distanceTo(center(room)) <= 80;
     if (room < 0 || returning || (up && end.y <= top.y)) {
@@ -229,14 +224,6 @@ extension Tunnels on Colony {
     final site = addRoom(end, room);
     capacity[site] = 0;
     return dig(ant, site);
-  }
-
-  void mobyBlast(Ant ant) {
-    if (ant.defeated || !_prepareVertical(ant, blast: true)) return;
-    ant.path.clear();
-    ant.job!
-      ..blasting = true
-      ..scoopsLeft = 1;
   }
 
   void tunnel(Ant ant, {double? heading}) {

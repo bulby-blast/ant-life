@@ -6,19 +6,19 @@ Build an ant colony in a 3D forest. This Flutter game runs in web browsers and o
 
 ## How to play
 
-Choose **Play**, pick a queen and select **Start colony**. Tap or click the **shovel** once. Watch the queen lift and toss eight grains of soil to open her first chamber. This takes about six game seconds. Tap the **egg** or leave the queen resting in the chamber for five game seconds and she’ll lay it herself. Each queen waits 25 game seconds between eggs. To lay every egg yourself, open **Pause** and tap **Auto eggs on** to switch it off. Each egg takes one game minute to hatch. Watch for the gold army egg! Try the **1×** button to speed up time.
+Choose **Play**, pick a queen and select **Start colony**. Tap **Tools** or press **T** to reveal the small action buttons. Tap the ground to hide them again. Choose the **shovel** once. Watch the queen lift and toss eight grains of soil to open her first chamber. This takes about six game seconds. Tap the **egg** or leave the queen resting in the chamber for five game seconds and she’ll lay it herself. Each queen waits 25 game seconds between eggs. To lay every egg yourself, open **Pause** and tap **Auto eggs on** to switch it off. Each egg takes one game minute to hatch. Watch for the gold army egg! Try the **1×** button to speed up time.
 
 Select an ant and press **1** or tap **Ant eyes** to see through its eyes. The camera follows its head as it walks, bites and digs. If you pick several ants one at a time, you see through the last one you picked. Drag to look around. Press **1** again or tap **Zoom out** to return to the outside view.
 
-Pinch or scroll to zoom. Steer with the joystick, WASD or the arrow keys. You can also tap the ground to walk there. Select **Acid** or press **F**, then tap a bug or a purple seed pod to fire. Tap **Acid** again to stop aiming. The house sends your selected ants home. Press **X** or tap **Deselect** to let go of them while they finish their orders. **Nest** and **Surface** change the camera view.
+The camera starts zoomed out. Pinch or scroll to zoom in. Steer with the joystick under **Tools**, WASD or the arrow keys. You can also tap the ground to walk there. Select **Acid** or press **F**, then tap a bug or a purple seed pod to fire. Tap **Acid** again to stop aiming. The house sends your selected ants home. Press **X** or tap **Deselect** to let go of them while they finish their orders. **Nest** and **Surface** change the camera view.
 
-The heart shows your lead ant’s lives. Workers start with 10, soldiers with 20 and queens with 30. A bite costs 4 lives. Acid takes 1 on impact and 1 each second for 5 more seconds. At zero lives, your ant rests for 10 game seconds and returns home.
+The heart appears under **Tools** and whenever your lead ant loses lives. Workers start with 10, soldiers with 20 and queens with 30. A bite costs 4 lives. Acid takes 1 on impact and 1 each second for 5 more seconds. At zero lives, your ant rests for 10 game seconds and returns home.
 
 Walk close to a rival guard and your ant will turn and bite automatically. Steer away to escape. To chase a particular guard, choose the **sword** or press **E**, then tap the guard. You can also use the sword to bite open a purple seed pod or attack a red flag.
 
 Tap **Shift** to dig straight down or **Enter** to dig straight up. For one diagonal scoop, tap **↓ twice** for left or **↑ twice** for right, release the arrow, then tap **Shift** or **Enter**. For example, **↓ ↓ Enter** digs up and left. On a touchscreen, tap **Dig up**, **Dig down** or one of the four angled arrows.
 
-Hold **Shift** and press **↓** together or tap **Moby Blast** to dig straight down a whole level. Hold **Shift** and drag to select a group.
+Hold **Shift** and drag to select a group.
 
 Press **Space** or tap **Tunnel** once to toss 10 grains of soil and take a small step. Your ant waits for the next press. Eight scoops complete a fresh tunnel. Move underground with WASD, the arrow keys or the joystick. Point the gold arrow at dirt to dig farther. At an open passage, **Space** builds a wall. Press again to dig through it. A queen hatches every 5 to 10 eggs. Tap the crown to switch queens.
 
@@ -44,11 +44,14 @@ dart run tool/friends_server.dart --lan
 ```
 
 1. Use a trusted network. On each device, open the same network link printed in the terminal. Keep the terminal open. The link starting with 127.0.0.1 only works on the computer running the server.
-2. Choose **Play → Map → Players**. Pick different nicknames. One person chooses **Create room**. Up to five others enter the six-character code and choose **Join**. Give the code only to people you know.
-3. Tap or click a name and choose **Friend**. The other player gets “Can you friend me?” Choose **Yes** to connect the colonies or **No** to decline.
-4. Follow the green line on the player map. Choose your friend’s name and **Send help** to give them 2 extra food and 2 extra water. You can send help once every 30 real seconds. Try it while your friend watches their food count.
+2. Choose **Play** and pick a nickname. When your colony opens, tap the **online count** at the top. It includes you and everyone else in the same clearing. You can choose **Go offline** at any time.
+3. Tap **Friend** next to a nickname. The other player can choose **Yes** or **No**. Any two ant types can connect. **Nest map** shows a green line between friends.
+4. Dig your first chamber. Open the online list and tap **Meet** to send your selected ants into the meeting chamber. When a friend arrives, an ant of their species appears in your chamber.
+5. Try a team dig. When you and your friend have each dug four scoops, both nests earn 2 food and 2 water. You can also tap **Send help** once every 30 seconds to give a friend a bonus of 2 food and 2 water.
 
-You can close the map and keep playing. Friends see each other’s ant, food and water counts. Each person controls their own nest and battles. Use **Unlink** to stop sharing with a friend. Leaving the room or disconnecting ends your links. The supplies you received stay in your local save. Return to the same browser and address to use that save.
+For a private game, tap the online count, choose **Private room** and tap **Create room**. Share the six-character code only with people you know. Up to five others can choose **Private room**, enter that code and tap **Join**. Players in a private room see only the people in that room.
+
+Friends see each other’s ant, food and water counts. Each person controls their own nest and battles. **Unlink**, leaving the room or disconnecting ends the link and shared progress. Your chamber and supplies stay in your save. Return to the same browser and address to use that save.
 
 Wi-Fi games use port 8734. To try two players on one computer, leave off the LAN option. Open [the local game](http://127.0.0.1:8733/) in a regular window and a private window so the saves stay separate. Stop the server with Ctrl+C when you finish.
 

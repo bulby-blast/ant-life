@@ -110,6 +110,13 @@ class Meadow {
           }
         }
         if (blocksView || !tall) continue;
+        // Tree crowns reach 375 units beyond their trunks. A trunk at
+        // the edge of the view can still put a branch in front of the lens.
+        if (kind == Landmark.tree &&
+            cam.distance > 0 &&
+            (p - cam.focus).dot(cam.ahead) < 375) {
+          continue;
+        }
         if (near) {
           final r = kind == Landmark.tree
               ? 90.0

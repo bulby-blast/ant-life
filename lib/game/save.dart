@@ -44,6 +44,7 @@ String encodeColony(Colony c) => jsonEncode({
     for (final site in c.sites.skip(starterSites.length))
       [_xyz(site.at), site.parent],
   ],
+  if (c.meetingRoom != null) 'meetingRoom': c.meetingRoom,
   'walls': c.walls.toList(),
   'rivals': [
     for (final nest in c.rivals) [nest.hp, nest.room, nest.diggingUntil],
@@ -128,7 +129,6 @@ String encodeColony(Colony c) => jsonEncode({
             if (job.digging) 'scoop': job.scoopTick,
             if (job.scoopsLeft != null) 'scoopsLeft': job.scoopsLeft,
             if (job.scoopTarget != null) 'scoopTarget': _xyz(job.scoopTarget),
-            if (job.blasting) 'blasting': true,
             if (job.grains > 0) 'grains': job.grains,
             'manual': job.manual,
           },
@@ -172,6 +172,10 @@ Colony decodeColony(String data) {
     for (final site in sites.cast<List<dynamic>>()) {
       c.addRoom(_point(site[0]), site[1] as int);
     }
+  }
+  if (d['meetingRoom'] case final int id
+      when id >= starterSites.length && id < c.sites.length) {
+    c.meetingRoom = id;
   }
   if (d['walls'] case final List<dynamic> walls) {
     c.walls.addAll(walls.cast<int>());
@@ -315,6 +319,17 @@ Colony decodeColony(String data) {
       if (target != null && !a.containsKey('heading')) {
         target = room < 0 ? ground(target.x) : c.center(room);
       }
+      // Old saves may contain a retired instant dig. Keep any soil already
+      // cleared, but stop the order before it can move the ant again.
+      if (job['blasting'] == true) {
+        if (room >= 0 && c.digging[room] >= Colony.chamberGrains) {
+          c.capacity[room] = 1;
+          c.digging[room] = 0;
+        }
+        ant.job = Job(Duty.roam, ant.room);
+        c.ants.add(ant);
+        continue;
+      }
       ant.job =
           Job(
               Duty.values.byName(job['duty'] as String),
@@ -331,7 +346,6 @@ Colony decodeColony(String data) {
             ..scoopTarget = job['scoopTarget'] == null
                 ? null
                 : _point(job['scoopTarget'])
-            ..blasting = job['blasting'] == true
             ..grains = job['grains'] as int? ?? 0;
     }
     c.ants.add(ant);

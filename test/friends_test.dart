@@ -8,6 +8,7 @@ import 'package:ant_life/services/friends.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/friends_server.dart';
+import 'fixtures.dart';
 
 Future<void> until(bool Function() ready) async {
   for (var i = 0; i < 300; i++) {
@@ -46,6 +47,93 @@ void main() {
       two.players.firstWhere((p) => p.bond == Bond.self).slot,
     );
   }
+
+  test(
+    'Online list separates private rooms and handles matching nicknames',
+    () async {
+      final three = Friends(
+        Colony('Hill', Species.bull, 7),
+        server: one.server,
+      );
+      addTearDown(three.dispose);
+      await two.goOnline();
+      await three.goOnline();
+      await until(() => two.players.length == 2 && three.players.length == 2);
+      expect(one.players.single.name, 'Oak');
+      expect(two.players.map((p) => p.name).toSet(), {'Hill', 'Hill-2'});
+      expect(other(two).supplies, isNull);
+      two.send('request', one.players.single.id);
+      three.leave();
+      await until(() => two.players.length == 1);
+      expect(one.request, isNull);
+    },
+  );
+
+  test('Different species meet, dig together and keep only the room after unlinking', () async {
+    one.leave();
+    for (final player in [one, two]) {
+      startInNest(player.game);
+      player.game.autoLay = false;
+      await player.goOnline();
+    }
+    await until(() => one.players.length == 2 && two.players.length == 2);
+    expect(other(one).species, Species.bull);
+    expect(other(two).species, Species.weaver);
+    one.send('request', other(one).id);
+    await until(() => two.request != null);
+    expect(one.game.meetingRoom, isNull);
+    two.send('yes', other(two).id);
+    await until(
+      () => one.game.meetingRoom != null && two.game.meetingRoom != null,
+    );
+    final room = one.game.meetingRoom!;
+    expect(one.game.sites[room].parent, 0);
+    expect(one.game.move([one.game.queen], one.game.center(room)), isTrue);
+    one.game.advance(const Duration(seconds: 4));
+    expect(one.game.atMeeting, isTrue);
+    await until(() => two.game.visitors.isNotEmpty);
+    expect(two.game.visitors.values.single, (
+      name: 'Home',
+      species: Species.weaver,
+    ));
+    final loaded = decodeColony(encodeColony(one.game));
+    loaded.openMeetingRoom();
+    expect(loaded.meetingRoom, room);
+    expect(loaded.sites.length, one.game.sites.length);
+    expect(loaded.visitors, isEmpty);
+
+    void dig(Colony game) {
+      for (var i = 0; i < teamScoops; i++) {
+        game.digStep(game.queen, heading: 0, down: true);
+        game.advance(const Duration(seconds: 1));
+      }
+    }
+
+    dig(two.game);
+    await until(
+      () => other(two).mine == teamScoops && other(one).theirs == teamScoops,
+    );
+    expect(one.game.food, 3);
+    dig(one.game);
+    await until(
+      () =>
+          one.game.food == 5 &&
+          two.game.food == 5 &&
+          other(one).mine == 0 &&
+          other(two).mine == 0,
+    );
+    for (final player in [one, two]) {
+      expect(player.game.water, 5);
+      expect(player.notice, contains('Team dig'));
+    }
+    two.send('unlink', other(two).id);
+    await until(
+      () => other(two).bond != Bond.friend && other(one).bond != Bond.friend,
+    );
+    expect(two.game.visitors, isEmpty);
+    expect(one.game.meetingRoom, room);
+    expect(other(one).supplies, isNull);
+  });
 
   test(
     'Two players agree on invitations, tunnels, live counts and deliveries',
@@ -94,6 +182,22 @@ void main() {
       await until(() => two.players.length == 1);
     },
   );
+
+  test('Meet becomes available after digging while already linked', () async {
+    await join();
+    one.send('request', other(one).id);
+    await until(() => two.request != null);
+    two.send('yes', other(two).id);
+    await until(() => other(one).bond == Bond.friend);
+    expect(one.game.meetingRoom, isNull);
+    var ready = false;
+    one.addListener(() => ready = one.game.meetingRoom != null);
+    one.game.dig(one.game.queen, 0);
+    one.game.advance(const Duration(seconds: 7));
+    await until(() => ready);
+    expect(one.game.meetingRoom, isNotNull);
+    expect(two.game.meetingRoom, isNull);
+  });
 
   test(
     'No blocks repeat requests and a new connection inherits no links',

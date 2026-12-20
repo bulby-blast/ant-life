@@ -41,6 +41,7 @@ void main() {
         await tap('Bull ant');
         await tap('Start colony');
         await step();
+        await tap('Tools');
         await tap('Dig');
         await step(2500);
         expect(find.textContaining('grains tossed'), findsOneWidget);

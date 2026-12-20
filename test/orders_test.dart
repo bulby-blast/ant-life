@@ -290,42 +290,36 @@ void main() {
       }
     }
 
-    testWidgets('Moby Blast descends once per press by ${kind.name}', (
-      tester,
-    ) async {
-      final game = Colony('Mound', Species.weaver, 42);
-      final play = Controls(tester, kind);
-      await play.start(game, size);
-      for (final key in [
-        LogicalKeyboardKey.shiftLeft,
-        LogicalKeyboardKey.shiftRight,
-      ]) {
-        final before = game.queen.at;
-        if (mouse) {
-          await tester.sendKeyDownEvent(key);
-          expect(game.queen.job?.digging, isNot(true));
-          await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
-        } else {
-          await play.tool('Moby Blast (Shift + Down Arrow)');
-        }
-        await play.step(500);
-        expect(find.textContaining('Digging down one level'), findsOneWidget);
-        expect(play.scene.selected, {game.queen});
+    testWidgets(
+      'Tools start hidden and Shift with Down never digs by ${kind.name}',
+      (tester) async {
+        final game = Colony('Mound', Species.weaver, 42);
+        final play = Controls(tester, kind);
+        await play.start(game, size);
+        expect(play.scene.camera.distance, greaterThan(900));
+        expect(find.byIcon(Icons.open_with_rounded), findsNothing);
+        expect(find.byTooltip('Lay egg'), findsNothing);
+        expect(find.byTooltip('Dig tunnel'), findsNothing);
+        await play.tool('Show tools');
+        expect(find.byTooltip('Lay egg'), findsOneWidget);
+        expect(find.byTooltip('Dig tunnel'), findsOneWidget);
+        expect(find.text('Moby Blast'), findsNothing);
+        await play.tool('Hide tools');
+        expect(find.byTooltip('Dig'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+        await play.step();
+        expect(find.byTooltip('Dig'), findsOneWidget);
+        await tester.tapAt(size.center(Offset.zero), kind: kind);
+        await play.step();
+        expect(find.byTooltip('Dig'), findsNothing);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
         await play.step(2000);
-        final stopped = game.queen.at;
-        expect(stopped.y, greaterThan(before.y));
-        expect(stopped, game.center(game.queen.room));
-        if (mouse) {
-          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
-          await tester.sendKeyUpEvent(key);
-        }
-        await play.step(600);
-        expect(game.queen.at, stopped);
-        if (mouse) await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
-      }
-      expect(game.slots, 2);
-      expect(game.soil, hasLength(20));
-    });
+        expect(game.slots, 0);
+        expect(game.soil, isEmpty);
+      },
+    );
 
     testWidgets(
       'One tunnel input tosses ten grains then stops by ${kind.name}',
@@ -425,6 +419,7 @@ void main() {
         if (mouse) {
           await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
         } else {
+          await play.tool('Show tools');
           stick = await tester.startGesture(
             tester.getCenter(find.byIcon(Icons.open_with_rounded)),
           );
@@ -479,6 +474,8 @@ void main() {
       final game = Colony('Hunter', Species.weaver, 42)..nextVisitor = 100000;
       final play = Controls(tester, kind);
       await play.start(game, size);
+      expect(find.text('30/30'), findsNothing);
+      await play.tool('Show tools');
       expect(find.text('30/30'), findsOneWidget);
       final clover = game.rivals.first;
       final guard = clover.defenders.last;
@@ -760,6 +757,7 @@ void main() {
       final game = Colony('Walk', Species.weaver, 42);
       final play = Controls(tester, kind);
       await play.start(game, size);
+      await play.tool('Show tools');
       final stick = tester.getCenter(find.byIcon(Icons.open_with_rounded));
       final drag = await tester.startGesture(stick, kind: kind);
       await drag.moveBy(const Offset(0, -38));
@@ -908,6 +906,11 @@ class Controls {
 
   Future<void> step([int ms = 50]) => tester.pump(Duration(milliseconds: ms));
   Future<void> tool(String hint) async {
+    if (find.byTooltip(hint).evaluate().isEmpty &&
+        find.byTooltip('Show tools').evaluate().isNotEmpty) {
+      await tester.tap(find.byTooltip('Show tools'), kind: kind);
+      await step();
+    }
     await tester.tap(find.byTooltip(hint), kind: kind);
     await step();
   }

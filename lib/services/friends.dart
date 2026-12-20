@@ -31,6 +31,19 @@ class Friends extends ChangeNotifier {
   WebSocketChannel? _socket;
   Timer? _timeout, _pulse;
   Supplies? _last;
+  bool _visiting = false;
+  final _lastScoop = <int, int>{};
+  bool get inLobby => code == lobby;
+
+  Future<void> goOnline([String? nickname]) async {
+    if (server == null) return;
+    final name = game.name.trim();
+    await join(
+      nickname ?? (nicknamePattern.hasMatch(name) ? name : 'Explorer'),
+      lobby,
+    );
+  }
+
   String? code, error;
   String notice = '';
   int wait = 0;
@@ -79,7 +92,11 @@ class Friends extends ChangeNotifier {
       await socket.ready;
       if (_socket == socket) {
         socket.sink.add(
-          jsonEncode({'join': room.trim().toUpperCase(), 'name': name}),
+          jsonEncode({
+            'join': room.trim().toUpperCase(),
+            'name': name,
+            'species': game.species.name,
+          }),
         );
       }
     } catch (_) {
@@ -103,6 +120,14 @@ class Friends extends ChangeNotifier {
           .map((p) => PlayerPin.fromJson(p as Map<String, dynamic>))
           .toList();
       final linked = players.where((p) => p.bond == Bond.friend);
+      _lastScoop.removeWhere((id, _) => !linked.any((p) => p.id == id));
+      game.visitors.clear();
+      for (final p in linked) {
+        _lastScoop.putIfAbsent(p.id, () => game.scoops);
+        if (p.visiting) {
+          game.visitors[p.id] = (name: p.name, species: p.species);
+        }
+      }
       if (linked.length < lastFriends.length) {
         notice = 'A colony disconnected.';
       } else if (linked.length > lastFriends.length) {
@@ -112,10 +137,17 @@ class Friends extends ChangeNotifier {
         game.say(notice);
       }
       _shareCounts();
-      _pulse ??= Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => _shareCounts(),
-      );
+      _pulse ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        final previousRoom = game.meetingRoom;
+        _shareCounts();
+        if (game.meetingRoom != previousRoom) notifyListeners();
+      });
+    } else if (event['harvest'] case final String name) {
+      game.receiveHelp(name);
+      notice = 'Team dig with $name! Both nests earned 2 food and 2 water.';
+      game.say(notice);
+      _shareCounts();
+      onDelivery?.call();
     } else if (event['delivery'] case final String name) {
       game.receiveHelp(name);
       notice = game.message;
@@ -139,12 +171,30 @@ class Friends extends ChangeNotifier {
   }
 
   void _shareCounts() {
+    if (_lastScoop.isNotEmpty) {
+      game.openMeetingRoom();
+      for (final id in _lastScoop.keys) {
+        final amount = game.scoops - _lastScoop[id]!;
+        if (amount <= 0) continue;
+        _lastScoop[id] = game.scoops;
+        _socket!.sink.add(
+          jsonEncode({
+            'action': 'dig',
+            'to': id,
+            'scoops': amount.clamp(1, teamScoops),
+          }),
+        );
+      }
+    }
     final current = game.supplies;
-    if (_last == current) return;
+    final visiting = _lastScoop.isNotEmpty && game.atMeeting;
+    if (_last == current && _visiting == visiting) return;
     _last = current;
+    _visiting = visiting;
     _socket?.sink.add(
       jsonEncode({
         'ants': current.ants,
+        'visiting': visiting,
         'food': current.food,
         'water': current.water,
       }),
@@ -172,6 +222,9 @@ class Friends extends ChangeNotifier {
     _helpTimer?.cancel();
     _pulse = null;
     _last = null;
+    _lastScoop.clear();
+    game.visitors.clear();
+    _visiting = false;
     code = null;
     players = [];
     wait = 0;

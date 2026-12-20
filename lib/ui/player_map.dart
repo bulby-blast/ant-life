@@ -11,6 +11,30 @@ import '../game/nest.dart';
 import '../services/friends.dart';
 import 'controls.dart';
 
+class OnlineButton extends StatelessWidget {
+  const OnlineButton(this.friends, this.onTap, {super.key});
+  final Friends friends;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: friends,
+    builder: (_, _) => GameButton(
+      friends.connecting
+          ? 'Joining…'
+          : friends.code == null
+          ? 'Players'
+          : '${friends.players.length} online',
+      onTap,
+      hint: 'Online players',
+      icon: Icons.groups_rounded,
+      primary: friends.request != null,
+      height: 32,
+      width: 101,
+    ),
+  );
+}
+
 class FriendRequest extends StatelessWidget {
   const FriendRequest(this.friends, {super.key});
   final Friends friends;
@@ -58,7 +82,8 @@ class FriendRequest extends StatelessWidget {
 }
 
 class PlayerMap extends StatefulWidget {
-  const PlayerMap(this.friends, {super.key});
+  const PlayerMap(this.friends, {this.fromGame = false, super.key});
+  final bool fromGame;
   final Friends friends;
 
   @override
@@ -70,6 +95,7 @@ class _PlayerMapState extends State<PlayerMap> {
   late final name = TextEditingController(text: friends.game.name);
   final room = TextEditingController();
   int? selected;
+  late bool listing = widget.fromGame || friends.inLobby;
 
   @override
   void dispose() {
@@ -97,7 +123,7 @@ class _PlayerMapState extends State<PlayerMap> {
               )
             else ...[
               Text(
-                'Use a nickname. Share your code only with people you know. Up to $roomSize players can join. Friends can see your ant, food and water counts.',
+                'Use a nickname. Go online with players on this server or share a private room code with friends. Up to $roomSize players can join a private room.',
                 style: label(16, mint),
                 textAlign: TextAlign.center,
               ),
@@ -111,6 +137,18 @@ class _PlayerMapState extends State<PlayerMap> {
                 ),
               ),
               const SizedBox(height: 16),
+              GameButton(
+                'Go online',
+                friends.connecting
+                    ? null
+                    : () {
+                        listing = true;
+                        friends.goOnline(name.text);
+                      },
+                primary: true,
+                icon: Icons.groups_rounded,
+              ),
+              const SizedBox(height: 12),
               GameButton(
                 'Create room',
                 friends.connecting ? null : () => friends.join(name.text, ''),
@@ -159,9 +197,139 @@ class _PlayerMapState extends State<PlayerMap> {
     ),
   );
 
+  String _supplies(Supplies counts) =>
+      "${counts.ants} ${counts.ants == 1 ? 'ant' : 'ants'}  •  ${counts.food} food  •  ${counts.water} water";
+
+  Widget _list() => ListView(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    children: [
+      if (friends.notice.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            friends.notice,
+            style: label(15, gold),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      for (final pin in friends.players)
+        Center(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 660),
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: panel(radius: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      pin.bond == Bond.friend
+                          ? Icons.handshake_rounded
+                          : Icons.pest_control_rounded,
+                      color: pin.bond == Bond.self ? gold : mint,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            pin.bond == Bond.self
+                                ? '${pin.name} (you)'
+                                : pin.name,
+                            style: label(17),
+                          ),
+                          Text(pin.species.title, style: label(13, mint)),
+                        ],
+                      ),
+                    ),
+                    if (pin.bond == Bond.nearby)
+                      GameButton(
+                        'Friend',
+                        () => friends.send('request', pin.id),
+                        primary: true,
+                        icon: Icons.person_add_rounded,
+                        width: 106,
+                        height: 39,
+                      )
+                    else
+                      Text(switch (pin.bond) {
+                        Bond.sent => 'Request sent',
+                        Bond.incoming => 'Wants to connect',
+                        Bond.declined => 'Declined',
+                        Bond.friend => 'Connected',
+                        _ => 'Online',
+                      }, style: label(14, gold)),
+                  ],
+                ),
+                if (pin.bond == Bond.friend) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Team dig   You ${pin.mine}/$teamScoops   •   ${pin.name} ${pin.theirs}/$teamScoops',
+                    style: label(15, gold),
+                  ),
+                  Text(
+                    'Dig $teamScoops scoops each. Both nests get 2 food and 2 water.',
+                    style: label(14),
+                  ),
+                  if (pin.supplies case final counts?)
+                    Text(_supplies(counts), style: label(14, mint)),
+                  if (pin.visiting)
+                    Text(
+                      '${pin.name} is in the meeting chamber!',
+                      style: label(14, gold),
+                    ),
+                  if (friends.game.meetingRoom == null)
+                    Text(
+                      'Dig your first chamber to open the meeting tunnel.',
+                      style: label(14),
+                    ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (widget.fromGame && friends.game.meetingRoom != null)
+                        GameButton(
+                          'Meet',
+                          () => Navigator.pop(context, true),
+                          width: 80,
+                          height: 38,
+                          primary: true,
+                        ),
+                      GameButton(
+                        friends.wait == 0
+                            ? 'Send help'
+                            : 'Wait ${friends.wait}s',
+                        friends.wait == 0
+                            ? () => friends.send('help', pin.id)
+                            : null,
+                        width: 113,
+                        height: 38,
+                      ),
+                      GameButton(
+                        'Unlink',
+                        () => friends.send('unlink', pin.id),
+                        width: 85,
+                        height: 38,
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+
   Widget _actions(PlayerPin? pin) {
     final counts = pin?.supplies;
     final text = switch (pin?.bond) {
+      null when friends.players.length == 1 && friends.inLobby =>
+        'Waiting for other players on this server.',
       null =>
         friends.players.length == 1
             ? 'Give a friend the room code above.'
@@ -170,8 +338,7 @@ class _PlayerMapState extends State<PlayerMap> {
       Bond.sent => 'Waiting for ${pin!.name} to answer…',
       Bond.declined => '${pin!.name} declined the request.',
       Bond.incoming => 'Answer the friend request above.',
-      _ =>
-        '${pin!.name}  •  ${counts!.ants} ants  •  ${counts.food} food  •  ${counts.water} water',
+      _ => '${pin!.name}  •  ${_supplies(counts!)}',
     };
     return Container(
       decoration: panel(radius: 18),
@@ -235,15 +402,17 @@ class _PlayerMapState extends State<PlayerMap> {
             builder: (_, box) {
               final wide = box.maxWidth >= 600;
               final width = max(box.maxWidth, 310.0);
-              final height = max(box.maxHeight, wide ? 238.0 : 350.0);
+              final columns = wide ? 3 : 2;
+              const slots = [0, 5, 2, 3, 1, 4];
+              final last = players.map((p) => p.slot).reduce(max);
+              final rows = max(roomSize, last + 1) / columns;
+              final height = max(box.maxHeight, rows.ceil() * 122.0);
               Offset at(PlayerPin p) {
                 // Put the first two nests across the clearing from each other.
-                const slots = [0, 5, 2, 3, 1, 4];
-                final i = slots[p.slot];
-                final columns = wide ? 3 : 2;
+                final i = p.slot < slots.length ? slots[p.slot] : p.slot;
                 return Offset(
                   width * ((i % columns) + .5) / columns,
-                  height * ((i ~/ columns) + .5) / (roomSize ~/ columns),
+                  height * ((i ~/ columns) + .5) / rows.ceil(),
                 );
               }
 
@@ -339,7 +508,7 @@ class _PlayerMapState extends State<PlayerMap> {
                   child: Row(
                     children: [
                       GameButton(
-                        'Map',
+                        widget.fromGame ? 'Back' : 'Map',
                         () => Navigator.pop(context),
                         width: 98,
                         height: 46,
@@ -351,6 +520,8 @@ class _PlayerMapState extends State<PlayerMap> {
                           child: Text(
                             friends.code == null
                                 ? 'Players'
+                                : friends.inLobby
+                                ? '${friends.players.length} online'
                                 : 'Room  ${friends.code}',
                             style: label(25, gold),
                           ),
@@ -358,7 +529,7 @@ class _PlayerMapState extends State<PlayerMap> {
                       ),
                       if (friends.code != null)
                         GameButton(
-                          'Leave room',
+                          friends.inLobby ? 'Go offline' : 'Leave room',
                           () {
                             friends.leave();
                             selected = null;
@@ -369,7 +540,36 @@ class _PlayerMapState extends State<PlayerMap> {
                     ],
                   ),
                 ),
-                Expanded(child: friends.code == null ? _join() : _meadow()),
+                if (friends.code != null)
+                  Wrap(
+                    spacing: 10,
+                    children: [
+                      GameButton(
+                        listing ? 'Nest map' : 'Player list',
+                        () => setState(() => listing = !listing),
+                        height: 36,
+                        width: 110,
+                      ),
+                      if (friends.inLobby)
+                        GameButton(
+                          'Private room',
+                          () {
+                            friends.leave();
+                            listing = false;
+                            selected = null;
+                          },
+                          height: 36,
+                          width: 128,
+                        ),
+                    ],
+                  ),
+                Expanded(
+                  child: friends.code == null
+                      ? _join()
+                      : listing
+                      ? _list()
+                      : _meadow(),
+                ),
               ],
             ),
           ),

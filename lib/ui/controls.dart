@@ -218,12 +218,17 @@ Future<void> guide(BuildContext context) => showDialog<void>(
       (
         Icons.construction_rounded,
         'Explore the forest',
-        'Select an ant and press 1 or tap Ant eyes to see from its face. Drag to look around. Press 1 again to zoom out. Use the joystick, WASD or arrows inside your nest. Point the gold arrow at dirt and press Space or tap Tunnel once. Your ant tosses 10 grains and stops. Press once per scoop. Eight scoops finish a new tunnel.',
+        'Tap Tools or press T to show the actions. Tap the ground to hide them. Select an ant and press 1 or tap Ant eyes to see from its face. Drag to look around. Press 1 again to zoom out. Use the joystick, WASD or arrows inside your nest. Point the gold arrow at dirt and press Space or tap Tunnel once. Your ant tosses 10 grains and stops. Press once per scoop. Eight scoops finish a new tunnel.',
+      ),
+      (
+        Icons.groups_rounded,
+        'Meet other players',
+        'In a Wi-Fi game, tap the online count. Tap Friend beside a nickname. If they say Yes, any two ant types can team up. Dig your first chamber, then tap Meet to walk to the meeting chamber. Dig four scoops each to earn food and water together.',
       ),
       (
         Icons.arrow_downward_rounded,
         'Dig up or down',
-        'Tap Shift to dig straight down or Enter to dig straight up. For one diagonal scoop, tap ↓ twice for left or ↑ twice for right, then press Shift or Enter. You can also tap the angled arrows. Moby Blast (Shift + ↓ together) digs down a whole level.',
+        'Tap Shift to dig straight down or Enter to dig straight up. For one diagonal scoop, tap ↓ twice for left or ↑ twice for right, then press Shift or Enter. You can also tap the angled arrows.',
       ),
       (
         Icons.shield_rounded,
@@ -331,7 +336,7 @@ class Joystick extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     void steer(Offset p) {
-      final d = (p - const Offset(59, 59)) / 39;
+      final d = (p - const Offset(36, 36)) / 23;
       onChange(d.distance > 1 ? d / d.distance : d);
     }
 
@@ -345,8 +350,8 @@ class Joystick extends StatelessWidget {
         onPanCancel: () => onChange(Offset.zero),
         onPanEnd: (_) => onChange(Offset.zero),
         child: Container(
-          width: 118,
-          height: 118,
+          width: 72,
+          height: 72,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: const Color(0x800e3324),
@@ -354,10 +359,10 @@ class Joystick extends StatelessWidget {
           ),
           alignment: Alignment.center,
           child: Transform.translate(
-            offset: stick * 36,
+            offset: stick * 22,
             child: Container(
-              width: 54,
-              height: 54,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: const Color(0xe3fff1bf),
@@ -366,7 +371,7 @@ class Joystick extends StatelessWidget {
               child: const Icon(
                 Icons.open_with_rounded,
                 color: spruce,
-                size: 32,
+                size: 20,
               ),
             ),
           ),

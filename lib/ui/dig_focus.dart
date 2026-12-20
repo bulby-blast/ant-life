@@ -65,7 +65,6 @@ class DigKeys {
   Duration _pressed = Duration.zero;
   Duration _released = Duration.zero;
   LogicalKeyboardKey? _lastTap;
-  bool _blast = false;
   int side = 0;
 
   void clearTaps() {
@@ -76,17 +75,15 @@ class DigKeys {
   void reset() {
     clearTaps();
     _held = null;
-    _blast = false;
   }
 
   LogicalKeyboardKey? blockedArrow(Duration now) =>
-      _blast || now - _pressed < _tap ? _held : null;
+      now - _pressed < _tap ? _held : null;
 
   KeyEventResult handle(
     KeyEvent event,
     Duration now, {
     required VoidCallback onUp,
-    required VoidCallback onBlast,
   }) {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.enter ||
@@ -101,15 +98,12 @@ class DigKeys {
     }
     if (event is KeyDownEvent && !event.synthesized) {
       side = 0;
-      final blast =
-          key == LogicalKeyboardKey.arrowDown &&
-          HardwareKeyboard.instance.isShiftPressed;
-      if (blast) onBlast();
-      _blast = blast;
       _held = key;
       _pressed = now;
     } else if (event is KeyUpEvent && key == _held) {
-      if (!_blast && !event.synthesized && now - _pressed < _tap) {
+      if (!HardwareKeyboard.instance.isShiftPressed &&
+          !event.synthesized &&
+          now - _pressed < _tap) {
         if (key == _lastTap && now - _released <= _gap) {
           side = key == LogicalKeyboardKey.arrowDown ? -1 : 1;
           _lastTap = null;
@@ -121,7 +115,6 @@ class DigKeys {
         clearTaps();
       }
       _held = null;
-      _blast = false;
     }
     return KeyEventResult.handled;
   }

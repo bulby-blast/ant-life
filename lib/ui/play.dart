@@ -52,6 +52,20 @@ class _PlayState extends State<Play>
   double digBearing = 0;
   double digViewTurn = 0;
   bool firstPerson = false;
+  bool toolsOpen = false;
+  void _hideTools() {
+    toolsOpen = false;
+    stick = Offset.zero;
+  }
+
+  void _toggleTools() => setState(() {
+    if (toolsOpen) {
+      _hideTools();
+    } else {
+      toolsOpen = true;
+    }
+  });
+
   double lookTurn = 0;
   double lookTilt = 0;
   double? walkYaw;
@@ -59,7 +73,8 @@ class _PlayState extends State<Play>
   double get digYaw => firstPerson ? eyeYaw : nestYaw + digBearing;
   Spot get digDirection => Spot(sin(digYaw), 0, cos(digYaw));
   double pitch = .38;
-  double zoom = 1;
+  double get defaultZoom => firstPerson || underground ? 1 : 2.4;
+  late double zoom = defaultZoom;
   double startZoom = 1;
   Offset stick = Offset.zero;
   bool steering = false;
@@ -76,7 +91,7 @@ class _PlayState extends State<Play>
       underground = follow.underground;
       lookTurn = lookTilt = 0;
       walkYaw = null;
-      zoom = 1;
+      zoom = defaultZoom;
       order = Order.select;
       aim = null;
       defending = false;
@@ -138,7 +153,7 @@ class _PlayState extends State<Play>
           order == Order.dig || game.capacity.skip(1).any((v) => v > 0);
       final distance = overview
           ? max(1210.0, 1470 * min(1.25, size.height / size.width))
-          : 480.0;
+          : 950.0;
       return Camera(
         size,
         walking
@@ -150,14 +165,14 @@ class _PlayState extends State<Play>
             : game.center(0).above(24),
         nestYaw,
         (pitch + .38).clamp(.28, 1.46),
-        (walking ? 680.0 : distance) * zoom,
+        (walking ? 900.0 : distance) * zoom,
         underground: true,
       );
     }
     final p = follow.room < 0 ? ground(follow.at.x, follow.at.z) : surface;
     final distance = 410 * zoom;
     final behind = Spot(sin(yaw), 0, cos(yaw));
-    var tilt = pitch;
+    var tilt = (pitch + max(0.0, zoom - 1) * .10).clamp(.08, 1.46);
     // Lift the camera when the ground rises behind the ant.
     while (tilt < 1.22) {
       final eye = p - behind * (distance * cos(tilt));
@@ -172,6 +187,7 @@ class _PlayState extends State<Play>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ticker = createTicker(_frame)..start();
+    unawaited(friends.goOnline());
   }
 
   @override
@@ -354,7 +370,7 @@ class _PlayState extends State<Play>
     defending = false;
     underground = inside;
     if (inside) nestYaw = 0;
-    zoom = 1;
+    zoom = defaultZoom;
     pitch = .38;
     order = Order.select;
     aim = null;
@@ -389,12 +405,27 @@ class _PlayState extends State<Play>
     selection.ants.clear();
   }
 
-  Future<void> _pause({bool map = false, bool celebrate = false}) async {
+  Future<void> _pause({
+    bool map = false,
+    bool celebrate = false,
+    bool players = false,
+  }) async {
     if (paused) return;
     paused = true;
     digKeys.reset();
     _save();
-    if (map) {
+    if (players) {
+      final meet = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => PlayerMap(friends, fromGame: true)),
+      );
+      if (!mounted) return;
+      if (meet == true && game.meetingRoom != null) {
+        if (selection.ants.isEmpty) selection.replace([game.queen]);
+        _show(true);
+        _move(game.center(game.meetingRoom!), explore: false);
+      }
+    } else if (map) {
       final nest = await Navigator.push<Rival>(
         context,
         MaterialPageRoute(
@@ -468,12 +499,7 @@ class _PlayState extends State<Play>
     defending = true;
   }
 
-  void _tunnel({
-    bool blast = false,
-    bool down = false,
-    bool up = false,
-    int? side,
-  }) {
+  void _tunnel({bool down = false, bool up = false, int? side}) {
     if (selection.ants.isEmpty) return;
     final diagonal = side ?? digKeys.side;
     digKeys.clearTaps();
@@ -485,30 +511,21 @@ class _PlayState extends State<Play>
     }
     if (!underground) {
       _show(true, keepEyes: true);
-      nestYaw = !down && !blast && _bearing() == null
-          ? pi / 2 - follow.heading
-          : yaw;
+      nestYaw = !down && _bearing() == null ? pi / 2 - follow.heading : yaw;
     }
     digBearing = _bearing() ?? digBearing;
     // Keep left and right aligned with the view during vertical scoops.
-    digViewTurn = !up && !down && !blast && cos(digBearing).abs() > .8
-        ? -1.15
-        : 0;
+    digViewTurn = !up && !down && cos(digBearing).abs() > .8 ? -1.15 : 0;
     final heading = pi / 2 - digYaw;
     final screenYaw = firstPerson ? eyeYaw : nestYaw;
-    if (firstPerson && !blast && !up && !down) lookTurn = 0;
-    if (blast) {
-      game.mobyBlast(follow);
-    } else {
-      game.digStep(
-        follow,
-        heading: heading,
-        down: down,
-        up: up,
-        sideways:
-            Spot(cos(screenYaw), 0, -sin(screenYaw)) * diagonal.toDouble(),
-      );
-    }
+    if (firstPerson && !up && !down) lookTurn = 0;
+    game.digStep(
+      follow,
+      heading: heading,
+      down: down,
+      up: up,
+      sideways: Spot(cos(screenYaw), 0, -sin(screenYaw)) * diagonal.toDouble(),
+    );
     order = Order.select;
     aim = null;
   }
@@ -521,26 +538,26 @@ class _PlayState extends State<Play>
       hint: 'Dig $direction ${side < 0 ? 'left' : 'right'}',
       glyph: Transform.rotate(
         angle: side * (up ? pi / 4 : 3 * pi / 4),
-        child: const Icon(Icons.arrow_upward_rounded, color: cream, size: 25),
+        child: const Icon(Icons.arrow_upward_rounded, color: cream, size: 18),
       ),
       primary: digKeys.side == side,
-      width: 46,
-      height: 46,
+      width: 34,
+      height: 34,
     );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         diagonal(-1),
-        const SizedBox(width: 7),
+        const SizedBox(width: 5),
         GameButton(
           'Dig $direction',
           () => _tunnel(down: !up, up: up, side: 0),
           hint: 'Dig $direction one scoop (${up ? 'Enter' : 'Shift'})',
           icon: up ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-          width: 128,
-          height: 46,
+          width: 92,
+          height: 34,
         ),
-        const SizedBox(width: 7),
+        const SizedBox(width: 5),
         diagonal(1),
       ],
     );
@@ -826,8 +843,12 @@ class _PlayState extends State<Play>
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           dragStartBehavior: DragStartBehavior.down,
-          onTapUp: (e) => _touch(e.localPosition, cam),
+          onTapUp: (e) {
+            _hideTools();
+            _touch(e.localPosition, cam);
+          },
           onScaleStart: (e) {
+            _hideTools();
             startZoom = zoom;
             lastDrag = e.localFocalPoint;
             if (HardwareKeyboard.instance.isShiftPressed || _add) {
@@ -913,8 +934,8 @@ class _PlayState extends State<Play>
           color: const Color(0xff9bff9b),
         ),
       ),
-      height: 45,
-      width: 164,
+      height: 34,
+      width: 112,
     );
   }
 
@@ -1089,6 +1110,10 @@ class _PlayState extends State<Play>
               LogicalKeyboardKey.numpad1,
               includeRepeats: false,
             ): _toggleView,
+            const SingleActivator(
+              LogicalKeyboardKey.keyT,
+              includeRepeats: false,
+            ): _toggleTools,
             const SingleActivator(LogicalKeyboardKey.home): _home,
             const SingleActivator(LogicalKeyboardKey.keyX): _deselect,
             const SingleActivator(LogicalKeyboardKey.keyF): () {
@@ -1106,70 +1131,50 @@ class _PlayState extends State<Play>
           },
           child: DigFocus(
             onShiftTap: () => _tunnel(down: true),
-            onKeyEvent: (_, event) => digKeys.handle(
-              event,
-              previous,
-              onUp: () => _tunnel(up: true),
-              onBlast: () => _tunnel(blast: true),
-            ),
+            onKeyEvent: (_, event) =>
+                digKeys.handle(event, previous, onUp: () => _tunnel(up: true)),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Padding(
-                  padding: EdgeInsets.only(bottom: tiny ? 110 : 0),
-                  child: LayoutBuilder(builder: _field),
-                ),
-                if (watching == null && selection.ants.isNotEmpty)
+                LayoutBuilder(builder: _field),
+                if (toolsOpen && watching == null && selection.ants.isNotEmpty)
                   Positioned(
-                    left: 18,
-                    bottom: tiny ? 230 : 136,
+                    left: 12,
+                    bottom: tiny ? 190 : 108,
                     child: _joystick(),
                   ),
-                if (watching == null && selection.ants.isNotEmpty)
+                if (toolsOpen && watching == null && selection.ants.isNotEmpty)
                   Positioned(
-                    right: 18,
-                    bottom: tiny ? 250 : 158,
+                    right: 12,
+                    bottom: tiny ? 190 : 108,
                     child: Column(
                       children: [
                         _digRow(up: true),
-                        const SizedBox(height: 9),
+                        const SizedBox(height: 6),
                         _digRow(up: false),
-                        const SizedBox(height: 9),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            GameButton(
-                              'Moby Blast',
-                              () => _tunnel(blast: true),
-                              hint: 'Moby Blast (Shift + Down Arrow)',
-                              width: 128,
-                              height: 46,
-                            ),
-                            const SizedBox(width: 8),
-                            GameButton(
-                              edge == null
-                                  ? 'Tunnel'
-                                  : game.walls.contains(edge)
-                                  ? 'Dig wall'
-                                  : 'Wall',
-                              _tunnel,
-                              icon: Icons.construction_rounded,
-                              hint: edge == null
-                                  ? 'Dig tunnel'
-                                  : game.walls.contains(edge)
-                                  ? 'Dig through wall'
-                                  : 'Build wall',
-                              width: 98,
-                              height: 46,
-                            ),
-                          ],
+                        const SizedBox(height: 6),
+                        GameButton(
+                          edge == null
+                              ? 'Tunnel'
+                              : game.walls.contains(edge)
+                              ? 'Dig wall'
+                              : 'Wall',
+                          _tunnel,
+                          icon: Icons.construction_rounded,
+                          hint: edge == null
+                              ? 'Dig tunnel'
+                              : game.walls.contains(edge)
+                              ? 'Dig through wall'
+                              : 'Build wall',
+                          width: 98,
+                          height: 34,
                         ),
                       ],
                     ),
                   ),
                 Positioned(
-                  top: 78,
-                  right: 16,
+                  top: 49,
+                  right: 10,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
@@ -1181,8 +1186,8 @@ class _PlayState extends State<Play>
                             'Visit ${destination.name}',
                             () => setState(() => _enterNest(destination)),
                             icon: Icons.travel_explore_rounded,
-                            width: 164,
-                            height: 46,
+                            width: 115,
+                            height: 33,
                             hint: 'Enter ${destination.name}',
                           ),
                         ),
@@ -1194,8 +1199,8 @@ class _PlayState extends State<Play>
                             _defend,
                             icon: Icons.shield_rounded,
                             primary: true,
-                            width: 164,
-                            height: 48,
+                            width: 115,
+                            height: 33,
                           ),
                         ),
                       for (final nest
@@ -1214,16 +1219,16 @@ class _PlayState extends State<Play>
                   ),
                 ),
                 Positioned(
-                  top: 78,
-                  left: 16,
+                  top: 49,
+                  left: 10,
                   child: Row(
                     children: [
                       if (watching case final nest?)
                         GameButton(
                           'Leave ${nest.name}',
                           () => _show(follow.underground),
-                          width: 164,
-                          height: 44,
+                          width: 115,
+                          height: 33,
                           icon: Icons.arrow_back_rounded,
                         )
                       else if (game.slots > 0 || underground)
@@ -1234,21 +1239,21 @@ class _PlayState extends State<Play>
                           icon: underground
                               ? Icons.wb_sunny_rounded
                               : Icons.hive_rounded,
-                          height: 44,
-                          width: 120,
+                          height: 33,
+                          width: 89,
                         ),
                       if (watching == null && selection.ants.isNotEmpty) ...[
                         if (game.slots > 0 || underground)
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 6),
                         GameButton(
                           tiny ? '' : 'Home',
                           _home,
                           icon: Icons.home_rounded,
                           hint: 'Return to nest',
-                          width: tiny ? 44 : 114,
-                          height: 44,
+                          width: tiny ? 34 : 80,
+                          height: 33,
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 6),
                         GameButton(
                           tiny
                               ? ''
@@ -1263,17 +1268,17 @@ class _PlayState extends State<Play>
                               ? 'Exit ant view (1)'
                               : 'See through ant eyes (1)',
                           primary: firstPerson,
-                          width: tiny ? 44 : 124,
-                          height: 44,
+                          width: tiny ? 34 : 94,
+                          height: 33,
                         ),
                       ],
                     ],
                   ),
                 ),
                 Positioned(
-                  top: 12,
-                  left: tiny ? 6 : 18,
-                  right: tiny ? 6 : 18,
+                  top: 8,
+                  left: tiny ? 5 : 10,
+                  right: tiny ? 5 : 10,
                   child: ColonyBar(
                     game,
                     speed,
@@ -1284,10 +1289,11 @@ class _PlayState extends State<Play>
                         : 1,
                     () => _pause(map: true),
                     _pause,
+                    online: OnlineButton(friends, () => _pause(players: true)),
                   ),
                 ),
                 Positioned(
-                  top: 132,
+                  top: 92,
                   left: 12,
                   right: 12,
                   child: FriendRequest(friends),
@@ -1295,9 +1301,16 @@ class _PlayState extends State<Play>
                 Positioned(
                   left: 6,
                   right: 6,
-                  bottom: 14,
+                  bottom: 10,
                   child: watching == null
-                      ? ActionDock(game, selection, order, _action)
+                      ? ActionDock(
+                          game,
+                          selection,
+                          order,
+                          _action,
+                          open: toolsOpen,
+                          toggle: _toggleTools,
+                        )
                       : Center(
                           child: Container(
                             decoration: panel(),

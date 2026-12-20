@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:ant_life/game/friendship.dart';
+import 'package:ant_life/game/nest.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf;
 import 'package:shelf_static/shelf_static.dart';
@@ -11,11 +12,14 @@ import 'package:shelf_web_socket/shelf_web_socket.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class _Player {
-  _Player(this.id, this.name, this.slot, this.socket);
+  _Player(this.id, this.name, this.slot, this.socket, this.species);
 
   final int id, slot;
   final String name;
   final WebSocketChannel socket;
+  final Species species;
+  bool visiting = false;
+  final work = <int, int>{};
   final bonds = <int, Bond>{};
   Supplies counts = (ants: 1, food: 0, water: 0);
   final cooldown = Stopwatch();
@@ -36,6 +40,10 @@ class _Player {
             p.slot,
             bond(p),
             p == this || bond(p) == Bond.friend ? p.counts : null,
+            species: p.species,
+            visiting: p.visiting,
+            mine: work[p.id] ?? 0,
+            theirs: p.work[id] ?? 0,
           ),
       ],
     });
@@ -89,6 +97,7 @@ class FriendRooms {
       final players = _rooms[code]!..remove(player);
       for (final other in players) {
         other.bonds.remove(player.id);
+        other.work.remove(player.id);
       }
       if (players.isEmpty) {
         _rooms.remove(code);
@@ -100,7 +109,7 @@ class FriendRooms {
     socket.stream.listen(
       (Object? raw) {
         if (rejected || raw is! String || raw.length > 512) return;
-        Object? event;
+        final Object? event;
         try {
           event = jsonDecode(raw);
         } on FormatException {
@@ -109,29 +118,46 @@ class FriendRooms {
         if (event is! Map<String, dynamic>) return;
         final player = joined;
         if (player == null) {
-          final name = event['name'];
+          final nickname = event['name'];
           final room = event['join'];
-          if (name is! String ||
-              !nicknamePattern.hasMatch(name) ||
+          if (nickname is! String ||
+              !nicknamePattern.hasMatch(nickname) ||
               room is! String) {
             return reject('Choose a nickname with letters or numbers.');
           }
           code = room.isEmpty ? _makeCode() : room;
-          if (room.isEmpty) _rooms[code] = [];
+          if (room.isEmpty || code == lobby) _rooms[code] ??= [];
           final players = _rooms[code];
           if (players == null) {
             return reject('Check the room code and try again.');
           }
-          if (players.length == roomSize) return reject('This room is full.');
-          if (players.any((p) => p.name.toLowerCase() == name.toLowerCase())) {
-            return reject('That nickname is taken. Pick another one.');
+          if (code != lobby && players.length >= roomSize) {
+            return reject('This room is full.');
           }
+          var name = nickname;
+          final names = players.map((p) => p.name.toLowerCase()).toSet();
+          for (var i = 2; names.contains(name.toLowerCase()); i++) {
+            if (code != lobby) {
+              return reject('That nickname is taken. Pick another one.');
+            }
+            final suffix = '-$i';
+            name =
+                nickname.substring(
+                  0,
+                  min(nickname.length, 16 - suffix.length),
+                ) +
+                suffix;
+          }
+          final type = event['species'];
+          final species =
+              Species.values.where((s) => s.name == type).firstOrNull ??
+              Species.weaver;
           var slot = 0;
           while (players.any((p) => p.slot == slot)) {
             slot++;
           }
           timeout.cancel();
-          final me = _Player(_nextId++, name, slot, socket);
+          final me = _Player(_nextId++, name, slot, socket, species);
           joined = me;
           players.add(me);
           refresh();
@@ -145,8 +171,10 @@ class FriendRooms {
         }) {
           if ([ants, food, water].any((n) => n < 0 || n > 999999)) return;
           final counts = (ants: ants, food: food, water: water);
-          if (counts != player.counts) {
+          final visiting = event['visiting'] == true;
+          if (counts != player.counts || visiting != player.visiting) {
             player.counts = counts;
+            player.visiting = visiting;
             refresh();
           }
           return;
@@ -156,6 +184,8 @@ class FriendRooms {
         if (other == null || other == player) return;
         final bond = player.bond(other);
         void link(Bond mine, Bond theirs) {
+          player.work.remove(other.id);
+          other.work.remove(player.id);
           player.bonds[other.id] = mine;
           other.bonds[player.id] = theirs;
           refresh();
@@ -173,6 +203,20 @@ class FriendRooms {
             link(Bond.nearby, Bond.declined);
           case 'unlink' when bond == Bond.friend:
             link(Bond.nearby, Bond.declined);
+          case 'dig' when bond == Bond.friend:
+            final amount = event['scoops'];
+            if (amount is! int || amount < 1 || amount > teamScoops) return;
+            final before = player.work[other.id] ?? 0;
+            if (before == teamScoops) return;
+            player.work[other.id] = min(teamScoops, before + amount);
+            if (player.work[other.id] == teamScoops &&
+                other.work[player.id] == teamScoops) {
+              player.work.remove(other.id);
+              other.work.remove(player.id);
+              player.send({'harvest': other.name});
+              other.send({'harvest': player.name});
+            }
+            refresh();
           case 'help' when bond == Bond.friend:
             if (player.cooldown.isRunning &&
                 player.cooldown.elapsed.inSeconds < helpSeconds) {
@@ -242,7 +286,7 @@ Future<void> main(List<String> args) async {
     );
   } else {
     stdout.writeln(
-      'Open http://127.0.0.1:${server.port}/ and choose Play → Map → Players.',
+      'Open http://127.0.0.1:${server.port}/ and start playing. Tap the online count to see players.',
     );
     if (lan) {
       for (final network in await NetworkInterface.list(
