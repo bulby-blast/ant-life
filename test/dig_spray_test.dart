@@ -12,7 +12,7 @@ void main() {
   late Colony game;
   setUp(() => game = Colony('Garden', Species.weaver, 12));
 
-  test('Small downhill scoops keep their slope and stop between taps', () {
+  test('Straight scoops keep X and Z fixed and stop between taps', () {
     startInNest(game);
     final start = game.queen.at;
     for (var i = 1; i <= Colony.chamberGrains; i++) {
@@ -20,6 +20,8 @@ void main() {
       game.digStep(game.queen, heading: 0, down: true);
       game.advance(const Duration(seconds: 1));
       final end = game.queen.at;
+      expect(end.x, start.x);
+      expect(end.z, start.z);
       expect(end.distanceTo(before), lessThanOrEqualTo(45));
       expect(
         end.y,
@@ -30,7 +32,10 @@ void main() {
       game.advance(const Duration(seconds: 1));
       expect(game.queen.at, end);
     }
-    game.digStep(game.queen, heading: 3.14159, down: true);
+    game.digStep(game.queen, heading: 3.14159, up: true);
+    game.advance(const Duration(seconds: 2));
+    expect(game.queen.at, start);
+    expect(game.slots, 2);
     expect(game.walls, isEmpty);
     expect(game.queen.job?.digging, isNot(true));
   });
@@ -40,7 +45,7 @@ void main() {
     final origin = game.queen.at;
     // A nearby room on another branch has no direct doorway here.
     final other = game.addRoom(origin + const Spot(0, 0, 285), 0);
-    game.addRoom(origin + const Spot(285, Tunnels.levelDepth), other);
+    game.addRoom(origin + const Spot(0, Tunnels.levelDepth), other);
     game.queen.job = Job(Duty.roam, 0);
     game.digStep(game.queen, heading: 0, down: true);
     game.advance(const Duration(seconds: 2));
@@ -49,11 +54,78 @@ void main() {
     expect(game.walls, isEmpty);
   });
 
+  test('Dig straight up out of the nursery, stopping at the surface', () {
+    startInNest(game);
+    game.queen.at += const Spot(31, 0, 15);
+    final start = game.queen.at;
+    for (var i = 0; i < Colony.chamberGrains && game.queen.room >= 0; i++) {
+      final before = game.queen.at;
+      game.digStep(game.queen, heading: .8, up: true);
+      game.advance(const Duration(milliseconds: 250));
+      game = decodeColony(encodeColony(game));
+      game.advance(const Duration(seconds: 1));
+      expect(game.queen.at.x, start.x);
+      expect(game.queen.at.z, start.z);
+      expect(game.queen.at.y, lessThan(before.y));
+    }
+    expect(game.queen.room, -1);
+    expect(game.queen.at, ground(start.x, start.z));
+    final soil = game.soil.length;
+    game.digStep(game.queen, heading: 0, up: true);
+    game.advance(const Duration(seconds: 1));
+    expect(game.soil.length, soil);
+    expect(game.queen.at, ground(start.x, start.z));
+  });
+
+  test('A diagonal from the surface can turn straight after one scoop', () {
+    game.digStep(game.queen, heading: 0, down: true, sideways: east);
+    game.advance(const Duration(seconds: 1));
+    final after = game.queen.at;
+    expect(after.x, greaterThan(surface.x));
+    expect(after.y, greaterThan(surface.y));
+    game.digStep(game.queen, heading: .6, down: true);
+    game.advance(const Duration(seconds: 1));
+    expect(game.queen.at.x, after.x);
+    expect(game.queen.at.z, after.z);
+    expect(game.queen.at.y, greaterThan(after.y));
+  });
+
+  test('Turning straight back does not open a duplicate room', () {
+    startInNest(game);
+    final ant = game.queen;
+    final start = ant.at;
+    for (var i = 0; i < 4; i++) {
+      game.digStep(ant, heading: 0, down: true);
+      game.advance(const Duration(seconds: 1));
+    }
+    for (var i = 0; i < 4; i++) {
+      game.digStep(ant, heading: 0, up: true);
+      game.advance(const Duration(seconds: 1));
+    }
+    expect(ant.at, start);
+    expect(ant.roaming, isTrue);
+    expect(game.slots, 1);
+  });
+
+  test('A shaft from the chamber rim stays straight in both directions', () {
+    startInNest(game);
+    final ant = game.queen;
+    ant.at += const Spot(25, 0, 15);
+    final start = ant.at;
+    game.mobyBlast(ant);
+    game.advance(const Duration(seconds: 2));
+    expect(ant.at, start.above(-Tunnels.levelDepth));
+    game.digStep(ant, heading: 0, up: true);
+    game.advance(const Duration(seconds: 2));
+    expect(ant.at, start);
+    expect(ant.room, 0);
+  });
+
   test('Moby Blast deepens a partial tunnel and resumes after saving', () {
     startInNest(game);
     game.digStep(game.queen, heading: 0);
     game.advance(const Duration(seconds: 1));
-    game.mobyBlast(game.queen, heading: 0);
+    game.mobyBlast(game.queen);
     game.advance(const Duration(milliseconds: 500));
     final resumed = decodeColony(encodeColony(game));
     for (final colony in [game, resumed]) {
@@ -62,7 +134,7 @@ void main() {
       expect(colony.slots, 2);
       expect(colony.queen.roaming, isTrue);
       expect(colony.soil, hasLength(20));
-      colony.mobyBlast(colony.queen, heading: 3.14159);
+      colony.mobyBlast(colony.queen);
       expect(colony.walls, isEmpty);
     }
     expect(encodeColony(resumed), encodeColony(game));

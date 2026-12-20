@@ -10,6 +10,7 @@ import 'mesh.dart';
 /// Open-topped rooms let the player look into the nest from any angle.
 void nest(Mesh mesh, Canvas canvas, Colony game) {
   final size = mesh.camera.size;
+  final viewer = mesh.camera.viewer;
   canvas.drawRect(
     Offset.zero & size,
     Paint()
@@ -56,33 +57,40 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
     final start = game.center(room.parent);
     final end = game.capacity[i] == 0 ? game.excavation(i) : room.at;
     final axis = end - start;
-    if (!mesh.camera.visible(start + axis * .5, axis.magnitude * .5 + 50)) {
+    if (viewer?.room != i &&
+        viewer?.room != room.parent &&
+        !mesh.camera.visible(start + axis * .5, axis.magnitude * .5 + 50)) {
       continue;
     }
-    if (i != 0) {
+    final vertical = axis.x.abs() + axis.z.abs() < .01;
+    if (!vertical) {
       final direction = Spot(axis.x, 0, axis.z).unit;
       (doorways[room.parent] ??= []).add(direction);
       (doorways[i] ??= []).add(direction * -1);
     }
-    final side = i == 0 ? east : axis.cross(up).unit;
-    final rim = i == 0 ? north : up;
+    final side = vertical ? east : axis.cross(up).unit;
+    final rim = vertical ? north : up;
     final length = axis.magnitude;
+    final arch = viewer != null && !vertical;
     for (var s = 0; s < 12; s++) {
-      for (var j = 0; j < 6; j++) {
-        final color = [
-          0xffe1984b,
-          0xffaa572e,
-          0xff743628,
-          0xff753626,
-          0xffa95a2d,
-          0xffea9a50,
-        ][j];
+      for (var j = 0; j < (arch ? 12 : 6); j++) {
+        final color = j >= 6
+            ? 0xff834322
+            : [
+                0xffe1984b,
+                0xffaa572e,
+                0xff743628,
+                0xff753626,
+                0xffa95a2d,
+                0xffea9a50,
+              ][j];
         // Unroll the floor and sides along the length of the passage.
         Vertex edge(int step, int k) {
           final angle = pi * k / 6;
           final p = start + axis * (step / 12);
+          final rise = sin(angle) * (j >= 6 ? 60 : 28);
           return mesh.vertex(
-            p + side * (cos(angle) * 38) + rim * (28 - 28 * sin(angle)),
+            p + side * (cos(angle) * 38) + rim * (28 - rise),
             color,
             source: start + Spot(angle * 33, 0, length * step / 12),
           );
@@ -99,7 +107,10 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
   }
   mesh.flush(canvas, sandScale: 3.2);
   for (final (i, room) in game.sites.indexed) {
-    if (game.capacity[i] == 0 || !mesh.camera.visible(room.at, 140)) continue;
+    if (game.capacity[i] == 0 ||
+        (viewer?.room != i && !mesh.camera.visible(room.at, 140))) {
+      continue;
+    }
     final radius = game.capacity[i] == 1 ? 100.0 : 117.0;
     final p = room.at;
     final rand = Random(game.seed + i);
@@ -123,6 +134,15 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
       );
       final outer = wall(u, 0xffffaf54);
       final last = wall(v, 0xffe78739);
+      if (viewer != null) {
+        // The cutaway rim becomes a full clay wall when seen from inside.
+        final a = mesh.vertex(p + u * radius + up * 88, 0xff653624);
+        final b = mesh.vertex(p + v * radius + up * 88, 0xff703c24);
+        final roof = mesh.vertex(p.above(120), 0xff311a14);
+        mesh.tri(outer, last, a);
+        mesh.tri(last, b, a);
+        mesh.tri(a, b, roof);
+      }
       mesh.tri(foot, next, outer);
       mesh.tri(next, outer, last);
       mesh.oval(
@@ -145,14 +165,18 @@ void nest(Mesh mesh, Canvas canvas, Colony game) {
   mesh.flush(canvas, sandScale: 3.2);
   // The cutaway reveals the bottom of the shaft as the digger descends.
   for (final ant in game.ants) {
-    if (ant.room < 0 && ant.scooping && mesh.camera.visible(ant.at, 170)) {
+    if (ant.scooping &&
+        (ant.room < 0 || ant.job!.room < 0) &&
+        (ant == viewer || mesh.camera.visible(ant.at, 170))) {
       _shaft(mesh, ant.at, game.seed);
     }
   }
   mesh.flush(canvas, sandScale: 2.8);
   // A bank of loose, matte grains surrounds the one between the jaws.
   for (final ant in game.ants) {
-    if (!ant.scooping || !mesh.camera.visible(ant.at, 140)) continue;
+    if (!ant.scooping || (ant != viewer && !mesh.camera.visible(ant.at, 140))) {
+      continue;
+    }
     final job = ant.job!;
     final scale = modelScale(ant, game.species);
     final body = bodyFrame(ant.at, ant.heading, false);

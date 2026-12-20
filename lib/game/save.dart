@@ -127,6 +127,7 @@ String encodeColony(Colony c) => jsonEncode({
             'until': job.until,
             if (job.digging) 'scoop': job.scoopTick,
             if (job.scoopsLeft != null) 'scoopsLeft': job.scoopsLeft,
+            if (job.scoopTarget != null) 'scoopTarget': _xyz(job.scoopTarget),
             if (job.blasting) 'blasting': true,
             if (job.grains > 0) 'grains': job.grains,
             'manual': job.manual,
@@ -327,6 +328,9 @@ Colony decodeColony(String data) {
             ..until = job['until'] as int
             ..scoopTick = job['scoop'] as int? ?? 0
             ..scoopsLeft = job['scoopsLeft'] as int?
+            ..scoopTarget = job['scoopTarget'] == null
+                ? null
+                : _point(job['scoopTarget'])
             ..blasting = job['blasting'] == true
             ..grains = job['grains'] as int? ?? 0;
     }

@@ -56,11 +56,151 @@ void main() {
     },
   );
 
+  testWidgets(
+    'First-person walking stays straight and follows a dig underground',
+    (tester) async {
+      final game = Colony('Lens', Species.weaver, 42);
+      final play = Controls(tester, PointerDeviceKind.mouse);
+      await play.start(game, const Size(1200, 700));
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpad1);
+      await play.step();
+      final initial = play.scene.camera;
+      expect(initial.viewer, same(game.queen));
+      expect(initial.underground, isFalse);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyD);
+      for (var i = 0; i < 6; i++) {
+        await play.step(100);
+        expect(play.scene.camera.ahead.dot(initial.right), closeTo(1, .001));
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyD);
+      await play.step();
+      expect((game.queen.at - surface).dot(initial.right), greaterThan(60));
+      final before = game.queen.at;
+      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      await play.step(1000);
+      expect(game.queen.at.y, greaterThan(before.y));
+      expect(play.scene.camera.viewer, same(game.queen));
+      expect(play.scene.camera.underground, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await play.step(1000);
+      expect(play.scene.camera.underground, isFalse);
+      expect(play.scene.camera.viewer, same(game.queen));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      await play.step();
+      expect(play.scene.camera.viewer, isNull);
+      expect(play.scene.selected, isEmpty);
+    },
+  );
+
+  test('The camera follows the queen’s head through a bite and a scoop', () {
+    const size = Size(1200, 700);
+    final game = Colony('Eyes', Species.weaver, 42);
+    startInNest(game);
+    final queen = game.queen..heading = 0;
+    Camera view() => Camera.antEyes(size, queen, game.species, tick: game.tick);
+    final rest = view();
+    expect(rest.eye.x - queen.at.x, closeTo(30 + 16 * .38, .001));
+    expect(rest.eye.y, queen.at.y - 34);
+    queen.biteTick = game.tick - 3;
+    final biting = view();
+    expect(biting.head!.gape, closeTo(1, .001));
+    expect(biting.eye.x, greaterThan(rest.eye.x));
+    queen.biteTick = -100;
+    game.digStep(queen, heading: 0, down: true);
+    game.advance(const Duration(milliseconds: 200));
+    final grabbing = view();
+    expect(grabbing.eye.x, closeTo(rest.eye.x + 6, .001));
+    expect(grabbing.eye.y, rest.eye.y + 16);
+    expect(grabbing.head!.gape, 0);
+    game.advance(const Duration(milliseconds: 200));
+    expect(view().eye.y, lessThan(rest.eye.y));
+  });
+
+  testWidgets('1 follows the ant just added to the group', (tester) async {
+    final game = Colony('Team', Species.house, 42);
+    startInNest(game);
+    game.capacity[1] = 1;
+    final soldier = Ant(5, 1, network: game.sites)..job = Job(Duty.roam, 1);
+    game.ants.add(soldier);
+    final play = Controls(tester, PointerDeviceKind.mouse);
+    await play.start(game, const Size(1200, 700));
+    await play.tool('Add or remove ants');
+    await tester.tapAt(play.scene.camera.screen(soldier.at.above(16)));
+    await play.step();
+    expect(play.scene.selected, {game.queen, soldier});
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await play.step();
+    expect(play.scene.camera.viewer, same(soldier));
+    expect(play.scene.camera.head!.radius, 21);
+    final before = play.scene.camera.eye;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyW);
+    await play.step(160);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
+    await play.step();
+    expect(play.scene.camera.viewer, same(soldier));
+    expect(play.scene.camera.eye.distanceTo(before), greaterThan(10));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await play.step();
+    expect(play.scene.camera.viewer, isNull);
+    expect(play.scene.selected, {game.queen, soldier});
+  });
+
   for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
     final mouse = kind == PointerDeviceKind.mouse;
     final size = mouse ? const Size(1200, 700) : const Size(800, 1024);
 
-    testWidgets('One small downhill scoop by ${kind.name}', (tester) async {
+    testWidgets(
+      'Ant eyes follow the selected worker and toggle by ${kind.name}',
+      (tester) async {
+        final game = Colony('Camera', Species.weaver, 42);
+        startInNest(game);
+        game.capacity[1] = 1;
+        final worker = Ant(1, 1, network: game.sites)..job = Job(Duty.roam, 1);
+        game.ants.add(worker);
+        final play = Controls(tester, kind);
+        await play.start(game, size);
+        await tester.tapAt(
+          play.scene.camera.screen(worker.at.above(18)),
+          kind: kind,
+        );
+        await play.step();
+        expect(play.scene.selected, {worker});
+        if (mouse) {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.digit1);
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.digit1);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.digit1);
+          await play.step();
+        } else {
+          await play.tool('See through ant eyes (1)');
+        }
+        final eyes = play.scene.camera;
+        expect(eyes.viewer, same(worker));
+        expect(eyes.underground, isTrue);
+        expect(eyes.distance, 0);
+        expect(eyes.eye.y, closeTo(worker.at.y - 34 * .61, .001));
+        expect(eyes.ahead.x, closeTo(cos(worker.heading), .001));
+        expect(eyes.ahead.z, closeTo(sin(worker.heading), .001));
+        await tester.dragFrom(
+          size.center(Offset.zero),
+          const Offset(90, 35),
+          kind: kind,
+        );
+        await play.step();
+        expect(play.scene.camera.yaw, isNot(eyes.yaw));
+        expect(play.scene.camera.pitch, isNot(eyes.pitch));
+        if (mouse) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+          await play.step();
+        } else {
+          await play.tool('Exit ant view (1)');
+        }
+        expect(play.scene.camera.viewer, isNull);
+        expect(play.scene.camera.distance, greaterThan(0));
+        expect(play.scene.selected, {worker});
+      },
+    );
+
+    testWidgets('One small downward scoop by ${kind.name}', (tester) async {
       final game = Colony('Slope', Species.weaver, 42);
       final play = Controls(tester, kind);
       await play.start(game, size);
@@ -89,6 +229,66 @@ void main() {
         expect(game.slots, 0);
       }
     });
+
+    for (final up in [false, true]) {
+      for (final side in [-1, 1]) {
+        final vertical = up ? 'up' : 'down';
+        final direction = side < 0 ? 'left' : 'right';
+        testWidgets('Dig $vertical $direction then straight by ${kind.name}', (
+          tester,
+        ) async {
+          final game = Colony('Shaft', Species.weaver, 42);
+          startInNest(game);
+          final queen = game.queen..job = Job(Duty.roam, 0);
+          final play = Controls(tester, kind);
+          await play.start(game, size);
+          await tester.dragFrom(
+            size.center(Offset.zero),
+            const Offset(110, 0),
+            kind: kind,
+          );
+          await play.step();
+          final start = queen.at;
+          final right = play.scene.camera.right;
+          final key = up
+              ? LogicalKeyboardKey.enter
+              : LogicalKeyboardKey.shiftLeft;
+          if (mouse) {
+            final arrow = side < 0
+                ? LogicalKeyboardKey.arrowDown
+                : LogicalKeyboardKey.arrowUp;
+            for (var tap = 0; tap < 2; tap++) {
+              await tester.sendKeyDownEvent(arrow);
+              await play.step(80);
+              await tester.sendKeyUpEvent(arrow);
+              await play.step(60);
+            }
+            expect(queen.at, start);
+            await tester.sendKeyEvent(key);
+          } else {
+            await play.tool('Dig $vertical $direction');
+          }
+          await play.step(1000);
+          final first = queen.at;
+          final delta = first - start;
+          expect(delta.dot(right) * side, greaterThan(0));
+          expect(delta.dot(play.scene.camera.ahead), closeTo(0, .001));
+          expect(delta.y, up ? lessThan(0) : greaterThan(0));
+          if (mouse) {
+            await tester.sendKeyEvent(key);
+          } else {
+            await play.tool(
+              up ? 'Dig up one scoop (Enter)' : 'Dig down one scoop (Shift)',
+            );
+          }
+          await play.step(1000);
+          expect(queen.at.x, first.x);
+          expect(queen.at.z, first.z);
+          expect(queen.at.y, up ? lessThan(first.y) : greaterThan(first.y));
+          expect(game.soil, hasLength(20));
+        });
+      }
+    }
 
     testWidgets('Moby Blast descends once per press by ${kind.name}', (
       tester,

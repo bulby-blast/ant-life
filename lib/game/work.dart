@@ -267,6 +267,9 @@ extension Work on Colony {
       ant.face(mid);
       return arrived;
     }
+    if (job.scoopTarget case final next?) {
+      return job.scoopTick == 0 || ant.step(next, 5);
+    }
     if (i < 0) {
       final remaining = 1 - job.grains / Colony.chamberGrains;
       return ant.step(job.target!.above(150 * remaining), 5);
@@ -318,6 +321,19 @@ extension Work on Colony {
     if (job.scoopTick < Scoop.duration) return;
     job.scoopTick = 0;
     if (job.scoopsLeft case final remaining?) job.scoopsLeft = remaining - 1;
+    if (i < 0 && ant.at.y <= ground(ant.at.x, ant.at.z).y) {
+      ant.room = -1;
+      ant.job = Job(Duty.roam, -1);
+      say('Back on the surface!');
+      return;
+    }
+    if (i < 0 &&
+        ant.room >= 0 &&
+        (ant.at.y - center(ant.room).y).abs() < .01 &&
+        ant.at.distanceTo(center(ant.room)) <= 80) {
+      ant.job = Job(Duty.roam, ant.room);
+      return;
+    }
     if (grainsDug(job) < goal) return;
     _finishDig(ant, job);
   }
@@ -334,7 +350,7 @@ extension Work on Colony {
     if (i < 0) {
       capacity[0] = max(1, capacity[0]);
       ant.room = connect(job.target!);
-      ant.at = center(ant.room);
+      if (job.scoopTarget == null) ant.at = center(ant.room);
       ant.job = job.scoopsLeft == null ? null : Job(Duty.roam, ant.room);
       say('Tunnel ready!');
       return;

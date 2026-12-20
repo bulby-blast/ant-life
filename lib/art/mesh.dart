@@ -63,7 +63,26 @@ class Mesh {
   }
 
   void tri(Vertex a, Vertex b, Vertex c, {double bias = 0}) {
-    if (a.p.z < 5 || b.p.z < 5 || c.p.z < 5) return;
+    if (a.p.z < 5 || b.p.z < 5 || c.p.z < 5) {
+      // At eye height the ground often straddles the lens. Keep the part
+      // in front of the near plane instead of leaving a hole underfoot.
+      if (camera.viewer == null || (a.p.z < 5 && b.p.z < 5 && c.p.z < 5)) {
+        return;
+      }
+      final clipped = <Vertex>[];
+      var previous = c;
+      for (final next in [a, b, c]) {
+        if ((previous.p.z < 5) != (next.p.z < 5)) {
+          clipped.add(_nearEdge(previous, next));
+        }
+        if (next.p.z >= 5) clipped.add(next);
+        previous = next;
+      }
+      for (var i = 2; i < clipped.length; i++) {
+        tri(clipped.first, clipped[i - 1], clipped[i], bias: bias);
+      }
+      return;
+    }
     final w = camera.size.width, h = camera.size.height;
     if ((a.p.x < 0 && b.p.x < 0 && c.p.x < 0) ||
         (a.p.x > w && b.p.x > w && c.p.x > w) ||
@@ -77,6 +96,25 @@ class Mesh {
       ..add(b)
       ..add(c);
     _count += 3;
+  }
+
+  Vertex _nearEdge(Vertex a, Vertex b) {
+    final t = (5 - a.p.z) / (b.p.z - a.p.z);
+    // Undo perspective before interpolating at depth 5.
+    double axis(double x, double y, double center) =>
+        center +
+        ((x - center) * max(1.0, a.p.z) * (1 - t) +
+                (y - center) * max(1.0, b.p.z) * t) /
+            5;
+    return Vertex(
+      Spot(
+        axis(a.p.x, b.p.x, camera.center.dx),
+        axis(a.p.y, b.p.y, camera.center.dy),
+        5,
+      ),
+      mix(a.color, b.color, t),
+      a.source * (1 - t) + b.source * t,
+    );
   }
 
   void flush(Canvas canvas, {double sandScale = 0}) {

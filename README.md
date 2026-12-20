@@ -8,13 +8,17 @@ Build an ant colony in a 3D forest. This Flutter game runs in web browsers and o
 
 Choose **Play**, pick a queen and select **Start colony**. Tap or click the **shovel** once. Watch the queen lift and toss eight grains of soil to open her first chamber. This takes about six game seconds. Tap the **egg** or leave the queen resting in the chamber for five game seconds and she’ll lay it herself. Each queen waits 25 game seconds between eggs. To lay every egg yourself, open **Pause** and tap **Auto eggs on** to switch it off. Each egg takes one game minute to hatch. Watch for the gold army egg! Try the **1×** button to speed up time.
 
-Drag to look around. Pinch or scroll to zoom. Steer with the joystick, WASD or the arrow keys. You can also tap the ground to walk there. Select **Acid** or press **F**, then tap a bug or a purple seed pod to fire. Tap **Acid** again to stop aiming. The house sends your selected ants home. Press **X** or tap **Deselect** to let go of them while they finish their orders. **Nest** and **Surface** change the camera view.
+Select an ant and press **1** or tap **Ant eyes** to see through its eyes. The camera follows its head as it walks, bites and digs. If you pick several ants one at a time, you see through the last one you picked. Drag to look around. Press **1** again or tap **Zoom out** to return to the outside view.
+
+Pinch or scroll to zoom. Steer with the joystick, WASD or the arrow keys. You can also tap the ground to walk there. Select **Acid** or press **F**, then tap a bug or a purple seed pod to fire. Tap **Acid** again to stop aiming. The house sends your selected ants home. Press **X** or tap **Deselect** to let go of them while they finish their orders. **Nest** and **Surface** change the camera view.
 
 The heart shows your lead ant’s lives. Workers start with 10, soldiers with 20 and queens with 30. A bite costs 4 lives. Acid takes 1 on impact and 1 each second for 5 more seconds. At zero lives, your ant rests for 10 game seconds and returns home.
 
 Walk close to a rival guard and your ant will turn and bite automatically. Steer away to escape. To chase a particular guard, choose the **sword** or press **E**, then tap the guard. You can also use the sword to bite open a purple seed pod or attack a red flag.
 
-Tap **Shift** or **Dig down** for one scoop downhill. Press **Shift + Down Arrow** or tap **Moby Blast** to dig down one level. From the surface you enter the first chamber. Underground, point the gold arrow at dirt to blast a sloping tunnel to a deeper room. Hold **Shift** and drag to select a group.
+Tap **Shift** to dig straight down or **Enter** to dig straight up. For one diagonal scoop, tap **↓ twice** for left or **↑ twice** for right, release the arrow, then tap **Shift** or **Enter**. For example, **↓ ↓ Enter** digs up and left. On a touchscreen, tap **Dig up**, **Dig down** or one of the four angled arrows.
+
+Hold **Shift** and press **↓** together or tap **Moby Blast** to dig straight down a whole level. Hold **Shift** and drag to select a group.
 
 Press **Space** or tap **Tunnel** once to toss 10 grains of soil and take a small step. Your ant waits for the next press. Eight scoops complete a fresh tunnel. Move underground with WASD, the arrow keys or the joystick. Point the gold arrow at dirt to dig farther. At an open passage, **Space** builds a wall. Press again to dig through it. A queen hatches every 5 to 10 eggs. Tap the crown to switch queens.
 

@@ -48,6 +48,36 @@ double _ease(int tick, int from, int to) {
   return t * t * (3 - 2 * t);
 }
 
+/// Shared by the ant model and the camera between its eyes.
+/// All offsets are in model units, before scaling for the species and caste.
+class HeadPose {
+  HeadPose({
+    required Species species,
+    required Caste? caste,
+    required int biteAge,
+    required Spray spray,
+    required Scoop? scoop,
+  }) {
+    radius = caste == Caste.army
+        ? 21
+        : switch (species) {
+            Species.bull => 17.5,
+            Species.house => 14.5,
+            Species.weaver => 16,
+          };
+    final bite = (biteAge / biteDuration).clamp(0.0, 1.0);
+    lunge = bite < 1 ? sin(pi * bite) : 0;
+    crouch = spray.lift * 3 + (scoop?.dip ?? 0) * 4 + 3 * lunge;
+    forward = scoop?.forward ?? 8 * lunge;
+    dip = scoop?.drop ?? 4 * lunge + crouch;
+    gape = scoop?.gape ?? sin(pi * min(1, bite * 2));
+  }
+
+  late final double radius, lunge, crouch, forward, dip, gape;
+  double get eyeX => 30 + radius * .38 + forward;
+  double get eyeY => -34 + dip;
+}
+
 /// Pivot about the waist. The last quick flick sends the drop over the head.
 class Spray {
   const Spray(this.age);

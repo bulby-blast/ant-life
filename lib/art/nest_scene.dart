@@ -61,7 +61,8 @@ class _Landscape extends CustomPainter {
       camera.focus != old.camera.focus ||
       camera.yaw != old.camera.yaw ||
       camera.pitch != old.camera.pitch ||
-      camera.distance != old.camera.distance;
+      camera.distance != old.camera.distance ||
+      camera.focal != old.camera.focal;
 }
 
 class NestScene extends CustomPainter {
@@ -102,7 +103,9 @@ class NestScene extends CustomPainter {
     final ants = game.ants
         .where(
           (a) =>
-              a.underground == camera.underground && camera.visible(a.at, 100),
+              a != camera.viewer &&
+              a.underground == camera.underground &&
+              camera.visible(a.at, 100),
         )
         .toList();
     final enemy = outside ? game.bug : null;
@@ -240,7 +243,8 @@ class NestScene extends CustomPainter {
           );
         }
       }
-      if (order == Order.select &&
+      if (camera.viewer == null &&
+          order == Order.select &&
           selected.isNotEmpty &&
           selected.first.room >= 0 &&
           !selected.first.scooping) {
@@ -285,6 +289,12 @@ class NestScene extends CustomPainter {
       }
     }
     mesh.flush(canvas);
+
+    if (camera.viewer != null) {
+      mandibles(mesh, game.species);
+      feelers(mesh, game.tick);
+      mesh.flush(canvas);
+    }
 
     // Keep the active ant in the pool of light and let the edges recede.
     canvas.drawRect(
@@ -337,6 +347,7 @@ class NestScene extends CustomPainter {
               _label(canvas, guard.at.above(77), 'Dizzy');
             }
           }
+          if (camera.viewer != null && !targeting) continue;
           final label = camera.screen(base.flag.above(21));
           if (!camera.fitsHillLabel(label)) continue;
           final status = base.alert
@@ -386,7 +397,8 @@ class NestScene extends CustomPainter {
       }
       for (final rival in game.rivals.where((n) => !n.captured)) {
         final p = rival.digTip.above(92);
-        if (camera.visible(p, 40) &&
+        if (camera.viewer == null &&
+            camera.visible(p, 40) &&
             order == Order.select &&
             selected.firstOrNull?.scooping != true &&
             p.distanceTo(camera.focus) < 1100) {
@@ -422,7 +434,8 @@ class NestScene extends CustomPainter {
     }
     // Aiming at the surface can put the shooter under the camera's ground.
     // Show the lead ant side-on so the player can still see the shot.
-    if (order == Order.aim &&
+    if (camera.viewer == null &&
+        order == Order.aim &&
         selected.isNotEmpty &&
         !ants.contains(selected.first)) {
       _shooter(canvas, size, selected.first);

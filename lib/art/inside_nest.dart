@@ -233,7 +233,7 @@ class _Nursery extends CustomPainter {
     mesh.flush(canvas);
     _sunlight(canvas);
     _dust(canvas);
-    _feelers(mesh);
+    feelers(mesh, tick);
     mesh.flush(canvas);
     canvas.drawRect(
       Offset.zero & size,
@@ -369,35 +369,6 @@ class _Nursery extends CustomPainter {
         Offset(p.x, p.y),
         (camera.focal * .18 / p.z).clamp(.5, 2.4),
         Paint()..color = const Color(0x82ffe7a5),
-      );
-    }
-  }
-
-  void _feelers(Mesh mesh) {
-    // The tips sweep independently across the lower corners of the view.
-    final cam = mesh.camera;
-    final w = cam.size.width;
-    final h = cam.size.height;
-    Spot p(double x, double y) =>
-        cam.eye +
-        cam.forward * 26 +
-        cam.right * ((x * w - cam.center.dx) * 26 / cam.focal) +
-        cam.down * ((y * h - cam.center.dy) * 26 / cam.focal);
-    final scale = h / cam.focal;
-    for (final s in [-1.0, 1.0]) {
-      final sweep = sin(tick / 15 + s * 2);
-      final a = p(.5 + s * .18, 1.04);
-      final b = p(.5 + s * (.36 + .04 * sweep), .79);
-      final c = p(.5 + s * (.27 + .055 * sweep), .64 + .06 * sweep);
-      mesh.rod(a, b, .42 * scale, .24 * scale, 0xff562614);
-      mesh.rod(b, c, .24 * scale, .12 * scale, 0xff391710);
-      mesh.oval(
-        Frame(c),
-        .22 * scale,
-        .27 * scale,
-        .22 * scale,
-        0xff421b10,
-        sides: 8,
       );
     }
   }

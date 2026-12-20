@@ -218,12 +218,12 @@ Future<void> guide(BuildContext context) => showDialog<void>(
       (
         Icons.construction_rounded,
         'Explore the forest',
-        'Use the joystick, WASD or arrows inside your nest. Point the gold arrow at dirt and press Space or tap Tunnel once. Your ant tosses 10 grains and stops. Press once per scoop. Eight scoops finish a new tunnel.',
+        'Select an ant and press 1 or tap Ant eyes to see from its face. Drag to look around. Press 1 again to zoom out. Use the joystick, WASD or arrows inside your nest. Point the gold arrow at dirt and press Space or tap Tunnel once. Your ant tosses 10 grains and stops. Press once per scoop. Eight scoops finish a new tunnel.',
       ),
       (
         Icons.arrow_downward_rounded,
-        'Moby Blast',
-        'Point at soil and tap Shift or Dig down for one short scoop. Tap Moby Blast or press Shift + Down Arrow to dig down a whole level.',
+        'Dig up or down',
+        'Tap Shift to dig straight down or Enter to dig straight up. For one diagonal scoop, tap ↓ twice for left or ↑ twice for right, then press Shift or Enter. You can also tap the angled arrows. Moby Blast (Shift + ↓ together) digs down a whole level.',
       ),
       (
         Icons.shield_rounded,

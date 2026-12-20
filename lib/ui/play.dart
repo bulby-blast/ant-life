@@ -51,19 +51,50 @@ class _PlayState extends State<Play>
   double nestYaw = 0;
   double digBearing = 0;
   double digViewTurn = 0;
-  Spot get digDirection =>
-      Spot(sin(nestYaw + digBearing), 0, cos(nestYaw + digBearing));
+  bool firstPerson = false;
+  double lookTurn = 0;
+  double lookTilt = 0;
+  double? walkYaw;
+  double get eyeYaw => pi / 2 - follow.heading + lookTurn;
+  double get digYaw => firstPerson ? eyeYaw : nestYaw + digBearing;
+  Spot get digDirection => Spot(sin(digYaw), 0, cos(digYaw));
   double pitch = .38;
   double zoom = 1;
   double startZoom = 1;
   Offset stick = Offset.zero;
   bool steering = false;
-  bool blastKeyHeld = false;
+  final digKeys = DigKeys();
   Rival? watching;
   bool defending = false;
   Offset? lastDrag;
 
+  void _toggleView() {
+    if (watching != null || selection.ants.isEmpty) return;
+    setState(() {
+      firstPerson = !firstPerson;
+      follow = selection.ants.first;
+      underground = follow.underground;
+      lookTurn = lookTilt = 0;
+      walkYaw = null;
+      zoom = 1;
+      order = Order.select;
+      aim = null;
+      defending = false;
+    });
+  }
+
   Camera _camera(Size size) {
+    if (firstPerson) {
+      return Camera.antEyes(
+        size,
+        follow,
+        game.species,
+        tick: game.tick,
+        turn: lookTurn,
+        tilt: lookTilt,
+        zoom: zoom,
+      );
+    }
     if (underground) {
       if (watching case final rival?) {
         return Camera(
@@ -146,7 +177,7 @@ class _PlayState extends State<Play>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     inactive = state != AppLifecycleState.resumed;
-    blastKeyHeld = false;
+    digKeys.reset();
     if (inactive) _save();
     previous = Duration.zero;
   }
@@ -177,6 +208,7 @@ class _PlayState extends State<Play>
     final resting = follow.defeated;
     final entering =
         follow.job?.duty == Duty.enter || follow.job?.duty == Duty.raid;
+    final diggingOut = follow.job?.duty == Duty.dig && follow.job!.room < 0;
     if (visit == null) {
       game.advance(delta * speed, walkers: selection.ants, direction: _steer());
     } else {
@@ -191,6 +223,15 @@ class _PlayState extends State<Play>
         _visit(visit.nest);
       }
     }
+    if (firstPerson) {
+      if (selection.ants.isEmpty) {
+        firstPerson = false;
+      } else {
+        follow = selection.ants.first;
+        underground = follow.underground;
+      }
+    }
+    if (diggingOut && !follow.underground && underground) _show(false);
     if (visit == null &&
         ((entering && follow.roaming && !underground) || resting) &&
         !follow.defeated &&
@@ -224,6 +265,7 @@ class _PlayState extends State<Play>
       return;
     }
     follow = team.first;
+    if (firstPerson) lookTurn = 0;
     defending = false;
     order = Order.select;
     aim = null;
@@ -231,8 +273,7 @@ class _PlayState extends State<Play>
 
   double? _bearing() {
     final keys = HardwareKeyboard.instance.logicalKeysPressed;
-    // Keep the blast from changing the aim or walking if Shift comes up first.
-    if (blastKeyHeld) keys.remove(LogicalKeyboardKey.arrowDown);
+    if (game.visit == null) keys.remove(digKeys.blockedArrow(previous));
     double axis(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
         keys.contains(a) || keys.contains(b) ? 1 : 0;
     final dx =
@@ -249,6 +290,7 @@ class _PlayState extends State<Play>
   Spot? _steer() {
     final bearing = _bearing();
     if (bearing == null) {
+      walkYaw = null;
       if (steering) {
         for (final ant in selection.ants.where((a) => a.exploring)) {
           game.move(
@@ -265,6 +307,15 @@ class _PlayState extends State<Play>
     watching = null;
     defending = false;
     final lead = selection.ants.first;
+    // Lock the starting direction for a held key. Otherwise the ant's
+    // changing heading would turn a single sideways step into a spin.
+    var facing = underground ? nestYaw : yaw;
+    if (firstPerson) {
+      facing = walkYaw ??= eyeYaw;
+      lookTurn = 0;
+    }
+    final angle = facing + bearing;
+    final direction = Spot(sin(angle), 0, cos(angle));
     if (underground) {
       if (game.capacity.first == 0) return null;
       follow = lead;
@@ -275,9 +326,8 @@ class _PlayState extends State<Play>
           lead.path.lastOrNull != 0) {
         game.move([lead], game.center(0));
       }
-      return digDirection;
+      return direction;
     }
-    final direction = Spot(sin(yaw + bearing), 0, cos(yaw + bearing));
     final ahead = (lead.room < 0 ? lead.at : surface) + direction * 600;
     final target = ground(ahead.x, ahead.z);
     if (!steering ||
@@ -293,7 +343,10 @@ class _PlayState extends State<Play>
     return null;
   }
 
-  void _show(bool inside) {
+  void _show(bool inside, {bool keepEyes = false}) {
+    if (!keepEyes) firstPerson = false;
+    walkYaw = null;
+    digKeys.reset();
     steering = false;
     digBearing = 0;
     digViewTurn = 0;
@@ -317,6 +370,9 @@ class _PlayState extends State<Play>
   }
 
   void _deselect() {
+    firstPerson = false;
+    walkYaw = null;
+    digKeys.reset();
     // Stop direct steering, but let a team finish orders already given.
     if (steering) {
       for (final ant in selection.ants.where((a) => a.exploring)) {
@@ -336,6 +392,7 @@ class _PlayState extends State<Play>
   Future<void> _pause({bool map = false, bool celebrate = false}) async {
     if (paused) return;
     paused = true;
+    digKeys.reset();
     _save();
     if (map) {
       final nest = await Navigator.push<Rival>(
@@ -411,25 +468,82 @@ class _PlayState extends State<Play>
     defending = true;
   }
 
-  void _tunnel({bool blast = false, bool down = false}) {
+  void _tunnel({
+    bool blast = false,
+    bool down = false,
+    bool up = false,
+    int? side,
+  }) {
     if (selection.ants.isEmpty) return;
+    final diagonal = side ?? digKeys.side;
+    digKeys.clearTaps();
     if (watching != null) _show(true);
     follow = selection.ants.first;
+    if (up && !follow.underground) {
+      game.say('Already on the surface!');
+      return;
+    }
     if (!underground) {
-      _show(true);
-      nestYaw = _bearing() == null ? pi / 2 - follow.heading : yaw;
+      _show(true, keepEyes: true);
+      nestYaw = !down && !blast && _bearing() == null
+          ? pi / 2 - follow.heading
+          : yaw;
     }
     digBearing = _bearing() ?? digBearing;
-    // From directly behind, the abdomen would hide the mandibles.
-    digViewTurn = cos(digBearing).abs() > .8 ? -1.15 : 0;
-    final heading = pi / 2 - nestYaw - digBearing;
+    // Keep left and right aligned with the view during vertical scoops.
+    digViewTurn = !up && !down && !blast && cos(digBearing).abs() > .8
+        ? -1.15
+        : 0;
+    final heading = pi / 2 - digYaw;
+    final screenYaw = firstPerson ? eyeYaw : nestYaw;
+    if (firstPerson && !blast && !up && !down) lookTurn = 0;
     if (blast) {
-      game.mobyBlast(follow, heading: heading);
+      game.mobyBlast(follow);
     } else {
-      game.digStep(follow, heading: heading, down: down);
+      game.digStep(
+        follow,
+        heading: heading,
+        down: down,
+        up: up,
+        sideways:
+            Spot(cos(screenYaw), 0, -sin(screenYaw)) * diagonal.toDouble(),
+      );
     }
     order = Order.select;
     aim = null;
+  }
+
+  Widget _digRow({required bool up}) {
+    final direction = up ? 'up' : 'down';
+    Widget diagonal(int side) => GameButton(
+      '',
+      () => _tunnel(down: !up, up: up, side: side),
+      hint: 'Dig $direction ${side < 0 ? 'left' : 'right'}',
+      glyph: Transform.rotate(
+        angle: side * (up ? pi / 4 : 3 * pi / 4),
+        child: const Icon(Icons.arrow_upward_rounded, color: cream, size: 25),
+      ),
+      primary: digKeys.side == side,
+      width: 46,
+      height: 46,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        diagonal(-1),
+        const SizedBox(width: 7),
+        GameButton(
+          'Dig $direction',
+          () => _tunnel(down: !up, up: up, side: 0),
+          hint: 'Dig $direction one scoop (${up ? 'Enter' : 'Shift'})',
+          icon: up ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+          width: 128,
+          height: 46,
+        ),
+        const SizedBox(width: 7),
+        diagonal(1),
+      ],
+    );
   }
 
   void _action(ActionKey action) {
@@ -449,7 +563,8 @@ class _PlayState extends State<Play>
         final current = team.length == 1 ? queens.indexOf(team.first) : -1;
         follow = queens[(current + 1) % queens.length];
         selection.replace([follow]);
-        _show(follow.underground);
+        _show(follow.underground, keepEyes: true);
+        lookTurn = lookTilt = 0;
       case ActionKey.add:
         selection.adding = !selection.adding;
       case ActionKey.all:
@@ -465,7 +580,7 @@ class _PlayState extends State<Play>
         toggle(Order.move);
       case ActionKey.dig:
         if (team.isNotEmpty) follow = team.first;
-        _show(true);
+        _show(true, keepEyes: game.slots == 0);
         if (game.slots == 0) {
           for (final ant in team) {
             game.dig(ant, 0);
@@ -474,7 +589,7 @@ class _PlayState extends State<Play>
           toggle(Order.dig);
         }
       case ActionKey.carry:
-        if (!underground) _show(true);
+        if (!underground || firstPerson) _show(true);
         toggle(Order.carry);
       case ActionKey.food:
       case ActionKey.water:
@@ -505,7 +620,10 @@ class _PlayState extends State<Play>
         continue;
       }
       final label = cam.screen(nest.flag.above(21));
-      if ((cam.fitsHillLabel(label) &&
+      if (((cam.viewer == null ||
+                  order == Order.aim ||
+                  order == Order.attack) &&
+              cam.fitsHillLabel(label) &&
               Rect.fromCenter(
                 center: label,
                 width: 124,
@@ -619,11 +737,21 @@ class _PlayState extends State<Play>
       return;
     }
     if (order == Order.select && selection.selectAt(tap, cam, toggle: _add)) {
-      if (!_add) follow = team.first;
+      if (team.isNotEmpty && (!_add || firstPerson)) {
+        follow = team.first;
+        lookTurn = lookTilt = 0;
+        walkYaw = null;
+      }
       return;
     }
     if (_add || team.isEmpty) return;
     if (underground) {
+      if (firstPerson) {
+        if (follow.room < 0) return;
+        final hit = cam.atDepth(tap, game.center(follow.room).y);
+        if (hit != null) _move(hit, explore: false);
+        return;
+      }
       double distance(int i) => (cam.screen(game.center(i)) - tap).distance;
       final choices = game.sites.asMap().keys.where(
         (i) => game.capacity[i] > 0 || order == Order.dig && game.canDig(i),
@@ -721,6 +849,13 @@ class _PlayState extends State<Play>
                 selection.box = Rect.fromPoints(selection.origin!, pos);
               } else if (order == Order.aim) {
                 aim = _aimAt(pos, cam);
+              } else if (firstPerson) {
+                if (walkYaw != null) {
+                  walkYaw = walkYaw! - delta.dx * .007;
+                } else {
+                  lookTurn -= delta.dx * .007;
+                }
+                lookTilt = (lookTilt - delta.dy * .006).clamp(-1.1, 1.1);
               } else {
                 if (underground) {
                   nestYaw -= delta.dx * .007;
@@ -946,6 +1081,14 @@ class _PlayState extends State<Play>
       body: SafeArea(
         child: CallbackShortcuts(
           bindings: {
+            const SingleActivator(
+              LogicalKeyboardKey.digit1,
+              includeRepeats: false,
+            ): _toggleView,
+            const SingleActivator(
+              LogicalKeyboardKey.numpad1,
+              includeRepeats: false,
+            ): _toggleView,
             const SingleActivator(LogicalKeyboardKey.home): _home,
             const SingleActivator(LogicalKeyboardKey.keyX): _deselect,
             const SingleActivator(LogicalKeyboardKey.keyF): () {
@@ -963,17 +1106,12 @@ class _PlayState extends State<Play>
           },
           child: DigFocus(
             onShiftTap: () => _tunnel(down: true),
-            onKeyEvent: (_, event) {
-              if (event.logicalKey != LogicalKeyboardKey.arrowDown) {
-                return KeyEventResult.ignored;
-              }
-              if (event is KeyDownEvent) {
-                blastKeyHeld = HardwareKeyboard.instance.isShiftPressed;
-                if (blastKeyHeld && !event.synthesized) _tunnel(blast: true);
-              }
-              if (event is KeyUpEvent) blastKeyHeld = false;
-              return KeyEventResult.handled;
-            },
+            onKeyEvent: (_, event) => digKeys.handle(
+              event,
+              previous,
+              onUp: () => _tunnel(up: true),
+              onBlast: () => _tunnel(blast: true),
+            ),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -990,49 +1128,43 @@ class _PlayState extends State<Play>
                 if (watching == null && selection.ants.isNotEmpty)
                   Positioned(
                     right: 18,
-                    bottom: tiny ? 306 : 214,
+                    bottom: tiny ? 250 : 158,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        GameButton(
-                          'Dig down',
-                          () => _tunnel(down: true),
-                          hint: 'Dig down one scoop (Shift)',
-                          icon: Icons.expand_more_rounded,
-                          width: 128,
-                          height: 46,
-                        ),
-                        const SizedBox(height: 10),
-                        GameButton(
-                          'Moby Blast',
-                          () => _tunnel(blast: true),
-                          hint: 'Moby Blast (Shift + Down Arrow)',
-                          icon: Icons.arrow_downward_rounded,
-                          width: 152,
-                          height: 46,
+                        _digRow(up: true),
+                        const SizedBox(height: 9),
+                        _digRow(up: false),
+                        const SizedBox(height: 9),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GameButton(
+                              'Moby Blast',
+                              () => _tunnel(blast: true),
+                              hint: 'Moby Blast (Shift + Down Arrow)',
+                              width: 128,
+                              height: 46,
+                            ),
+                            const SizedBox(width: 8),
+                            GameButton(
+                              edge == null
+                                  ? 'Tunnel'
+                                  : game.walls.contains(edge)
+                                  ? 'Dig wall'
+                                  : 'Wall',
+                              _tunnel,
+                              icon: Icons.construction_rounded,
+                              hint: edge == null
+                                  ? 'Dig tunnel'
+                                  : game.walls.contains(edge)
+                                  ? 'Dig through wall'
+                                  : 'Build wall',
+                              width: 98,
+                              height: 46,
+                            ),
+                          ],
                         ),
                       ],
-                    ),
-                  ),
-                if (watching == null && selection.ants.isNotEmpty)
-                  Positioned(
-                    right: 18,
-                    bottom: tiny ? 250 : 158,
-                    child: GameButton(
-                      edge == null
-                          ? 'Tunnel'
-                          : game.walls.contains(edge)
-                          ? 'Dig wall'
-                          : 'Wall',
-                      _tunnel,
-                      icon: Icons.construction_rounded,
-                      hint: edge == null
-                          ? 'Dig tunnel'
-                          : game.walls.contains(edge)
-                          ? 'Dig through wall'
-                          : 'Build wall',
-                      width: 128,
-                      height: 50,
                     ),
                   ),
                 Positioned(
@@ -1114,6 +1246,24 @@ class _PlayState extends State<Play>
                           icon: Icons.home_rounded,
                           hint: 'Return to nest',
                           width: tiny ? 44 : 114,
+                          height: 44,
+                        ),
+                        const SizedBox(width: 10),
+                        GameButton(
+                          tiny
+                              ? ''
+                              : firstPerson
+                              ? 'Zoom out'
+                              : 'Ant eyes',
+                          _toggleView,
+                          icon: firstPerson
+                              ? Icons.zoom_out_rounded
+                              : Icons.visibility_rounded,
+                          hint: firstPerson
+                              ? 'Exit ant view (1)'
+                              : 'See through ant eyes (1)',
+                          primary: firstPerson,
+                          width: tiny ? 44 : 124,
                           height: 44,
                         ),
                       ],

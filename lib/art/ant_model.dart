@@ -79,14 +79,20 @@ void insect(
       ? .88
       : 1.0;
   final phase = stride * pi / (28 * scale);
-  final bite = (biteAge / biteDuration).clamp(0.0, 1.0);
-  final lunge = bite < 1 ? sin(pi * bite) : 0.0;
+  final pose = HeadPose(
+    species: visitor == null ? species : Species.weaver,
+    caste: caste,
+    biteAge: biteAge,
+    spray: spray,
+    scoop: scoop,
+  );
+  final lunge = pose.lunge;
   final brace = spray.lift;
   final digging = scoop != null;
   final bob = digging
       ? 0.0
       : ((walking ? sin(phase * 2) * 1.1 : 0) + sin(time) * .45) * (1 - brace);
-  final crouch = brace * 3 + (scoop?.dip ?? 0) * 4 + 3 * lunge;
+  final crouch = pose.crouch;
   Spot p(double x, double y, double z) =>
       body.at(x * scale, y * scale, z * scale);
   void shell(
@@ -265,16 +271,10 @@ void insect(
         : 8,
   );
   // Open the mandibles, lunge forward and close them on the downstroke.
-  final gape = portrait ? .25 : scoop?.gape ?? sin(pi * min(1, bite * 2));
-  final head = soldier
-      ? 21.0
-      : bull
-      ? 17.5
-      : house
-      ? 14.5
-      : 16.0;
-  final forward = scoop?.forward ?? 8 * lunge;
-  final dip = scoop?.drop ?? 4 * lunge + crouch;
+  final gape = portrait ? .25 : pose.gape;
+  final head = pose.radius;
+  final forward = pose.forward;
+  final dip = pose.dip;
   final longJaws = soldier || species == Species.bull;
   if (scoop != null && scoop.age < Scoop.release) {
     if (looseSoil) {
@@ -292,9 +292,7 @@ void insect(
   }
   shell(30 + forward, -29 + bob + dip, 0, head, head * .91, head, color);
   for (final side in [-1.0, 1.0]) {
-    final x = 30 + head * .38 + forward,
-        y = -34 + bob + dip,
-        z = side * head * .82;
+    final x = pose.eyeX, y = pose.eyeY + bob, z = side * head * .82;
     final eye = bull
         ? 6.1
         : house
@@ -432,6 +430,72 @@ void soilParticle(
       sides: 6,
       stone: true,
       gloss: 22,
+    );
+  }
+}
+
+/// The jaws turn with the head. Leave a clear gap to aim between the tips.
+void mandibles(Mesh mesh, Species species) {
+  final cam = mesh.camera;
+  final pose = cam.head!;
+  final long = cam.viewer!.caste == Caste.army || species == Species.bull;
+  final reach = (long ? 63.0 : 54.0) - (pose.eyeX - pose.forward);
+  final shell = switch (species) {
+    Species.weaver => 0xffb95c16,
+    Species.bull => 0xffe39a36,
+    Species.house => 0xff573329,
+  };
+  final scale = .72 * cam.size.height / cam.focal;
+  for (final side in [-1.0, 1.0]) {
+    Spot point(double ahead, double down, double across) =>
+        cam.eye +
+        cam.forward * ahead +
+        cam.down * (down * scale) +
+        cam.right * (across * scale * side);
+    final base = point(10, 12, 8);
+    final bend = point(reach, 11, 7 + 8 * pose.gape);
+    final tip = point(reach + 3, 7, 1 + 12 * pose.gape);
+    mesh.rod(base, bend, 2.8 * scale, 1.65 * scale, shell, sides: 12);
+    mesh.oval(Frame(bend), 1.66 * scale, 1.66 * scale, 1.66 * scale, shell);
+    mesh.rod(bend, tip, 1.65 * scale, .14 * scale, shell, sides: 12);
+    for (final t in [.25, .48]) {
+      final tooth = bend + (tip - bend) * t;
+      mesh.rod(
+        tooth,
+        tooth - cam.right * (side * 2.3 * scale),
+        .83 * scale,
+        .1 * scale,
+        0xff512513,
+      );
+    }
+  }
+}
+
+void feelers(Mesh mesh, int tick) {
+  // The tips sweep independently across the lower corners of the view.
+  final cam = mesh.camera;
+  final w = cam.size.width;
+  final h = cam.size.height;
+  Spot p(double x, double y) =>
+      cam.eye +
+      cam.forward * 26 +
+      cam.right * ((x * w - cam.center.dx) * 26 / cam.focal) +
+      cam.down * ((y * h - cam.center.dy) * 26 / cam.focal);
+  final scale = h / cam.focal;
+  for (final s in [-1.0, 1.0]) {
+    final sweep = sin(tick / 15 + s * 2);
+    final a = p(.5 + s * .18, 1.04);
+    final b = p(.5 + s * (.36 + .04 * sweep), .79);
+    final c = p(.5 + s * (.27 + .055 * sweep), .64 + .06 * sweep);
+    mesh.rod(a, b, .42 * scale, .24 * scale, 0xff562614);
+    mesh.rod(b, c, .24 * scale, .12 * scale, 0xff391710);
+    mesh.oval(
+      Frame(c),
+      .22 * scale,
+      .27 * scale,
+      .22 * scale,
+      0xff421b10,
+      sides: 8,
     );
   }
 }

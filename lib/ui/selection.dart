@@ -25,7 +25,10 @@ class Selection {
       camera.screen(ant.at.above(25 * modelScale(ant, game.species)));
 
   Iterable<Ant> _visible(Camera camera) => game.ants.where(
-    (a) => a.underground == camera.underground && camera.visible(a.at, 80),
+    (a) =>
+        a != camera.viewer &&
+        a.underground == camera.underground &&
+        camera.visible(a.at, 80),
   );
 
   bool selectAt(Offset tap, Camera camera, {required bool toggle}) {
@@ -41,7 +44,8 @@ class Selection {
         .toList();
     if (toggle) {
       final ant = cluster.where((a) => !ants.contains(a)).firstOrNull ?? first;
-      if (!ants.add(ant)) ants.remove(ant);
+      // The latest ant you pick leads the group, including its eye view.
+      if (!ants.remove(ant)) replace([ant, ...ants]);
     } else {
       final index = ants.length == 1 ? cluster.indexOf(ants.first) : -1;
       replace([cluster[(index + 1) % cluster.length]]);

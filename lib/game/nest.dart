@@ -175,6 +175,8 @@ class Job {
   int scoopTick = 0;
   // A shovel finishes the room. A hand scoop pauses at zero.
   int? scoopsLeft;
+  // A hand-dug surface shaft also remembers where this scoop stops.
+  Spot? scoopTarget;
   bool blasting = false;
   bool get waitingForGrain => scoopsLeft == 0;
   // Walls and shafts dug away from home have no shared chamber yet.

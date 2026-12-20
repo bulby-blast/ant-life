@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import '../game/nest.dart';
+import '../game/pose.dart';
 
 /// A perspective camera shared by the renderer, selection and aiming.
 class Camera {
@@ -13,7 +14,52 @@ class Camera {
     this.distance, {
     this.underground = false,
     this.focalScale = 1,
+    this.viewer,
+    this.head,
   });
+
+  /// The midpoint between the eyes, scaled to the ant and the hillside.
+  factory Camera.antEyes(
+    Size size,
+    Ant ant,
+    Species species, {
+    int tick = 0,
+    double turn = 0,
+    double tilt = 0,
+    double zoom = 1,
+  }) {
+    final scale = modelScale(ant, species);
+    final body = bodyFrame(ant.at, ant.heading, !ant.underground);
+    final scoop = ant.scooping && ant.job!.scoopTick > 0
+        ? Scoop(ant.job!.scoopTick)
+        : null;
+    final head = HeadPose(
+      species: species,
+      caste: ant.caste,
+      biteAge: tick - ant.biteTick,
+      spray: Spray(tick - ant.sprayTick),
+      scoop: scoop,
+    );
+    // A stride moves the eyes, but breathing at rest leaves the view still.
+    final bob = scoop == null ? sin(ant.stride * pi / (14 * scale)) * 1.1 : 0.0;
+    final eye = body.at(head.eyeX * scale, (head.eyeY + bob) * scale, 0);
+    final yaw = pi / 2 - ant.heading + turn;
+    final slope = atan2(body.y.x * sin(yaw) + body.y.z * cos(yaw), body.y.y);
+    return Camera(
+      size,
+      eye,
+      yaw,
+      (.13 - slope + tilt).clamp(-1.1, 1.32),
+      0,
+      viewer: ant,
+      head: head,
+      underground: ant.underground,
+      focalScale: .64 / zoom,
+    );
+  }
+
+  final Ant? viewer;
+  final HeadPose? head;
   final Size size;
   final Spot focus;
   final double yaw, pitch, distance, focalScale;
@@ -26,7 +72,12 @@ class Camera {
   late final focal = min(size.height * 1.13, size.width * .89) * focalScale;
   late final center = Offset(
     size.width * .5,
-    size.height * (underground ? .47 : .51),
+    size.height *
+        (viewer != null
+            ? .45
+            : underground
+            ? .47
+            : .51),
   );
 
   Spot project(Spot p) {

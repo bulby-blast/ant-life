@@ -378,7 +378,7 @@ class ActionDock extends StatelessWidget {
       if (job.scoopsLeft != null) {
         final count = game.grainsDug(job);
         return job.waitingForGrain
-            ? '${Scoop.grains} grains tossed  •  $count of ${Colony.chamberGrains} scoops  •  Tap Shift to dig down or Space to keep going'
+            ? '${Scoop.grains} grains tossed  •  $count of ${Colony.chamberGrains} scoops  •  Shift down  •  Enter up  •  Space to continue'
             : 'Scooping ${Scoop.grains} grains of soil…';
       }
       final total = job.duty == Duty.digWall
@@ -408,7 +408,7 @@ class ActionDock extends StatelessWidget {
       return '${game.bug!.name}  •  ${game.inReach} of ${game.bug!.kind.minimum} ants in reach';
     }
     if (selection.ants.first.roaming) {
-      return 'Space digs ahead or builds a wall. Tap Shift for one scoop down.';
+      return 'Shift digs down, Enter digs up. Double-tap ↓ for left or ↑ for right.';
     }
     if (game.laid == 0 && selection.ants.any(game.canLayWith)) {
       if (game.autoLay) {

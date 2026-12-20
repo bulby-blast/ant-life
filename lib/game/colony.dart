@@ -190,7 +190,12 @@ class Colony {
         }
         final arrived = ant.room == -1 && destination == -1
             ? ant.walk(surface, 5)
-            : ant.step(center(destination), 5);
+            : ant.step(
+                ant.roaming && ant.job!.target != null
+                    ? ant.job!.target!
+                    : center(destination),
+                5,
+              );
         if (arrived) {
           ant.room = ant.path.removeAt(0);
         }
