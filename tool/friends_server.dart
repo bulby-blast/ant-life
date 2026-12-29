@@ -276,7 +276,7 @@ Future<void> main(List<String> args) async {
   final root = File('build/web/index.html').existsSync() ? 'build/web' : null;
   final server = await serveFriends(
     address: lan ? InternetAddress.anyIPv4 : InternetAddress.loopbackIPv4,
-    port: int.parse(Platform.environment['PORT'] ?? (lan ? '8734' : '8733')),
+    port: int.parse(Platform.environment['PORT'] ?? (lan ? '3000' : '8733')),
     webRoot: root,
     allowedOrigin: Platform.environment['ANT_ORIGIN'],
   );

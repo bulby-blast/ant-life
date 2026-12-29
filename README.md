@@ -53,7 +53,9 @@ For a private game, tap the online count, choose **Private room** and tap **Crea
 
 Friends see each other’s ant, food and water counts. Each person controls their own nest and battles. **Unlink**, leaving the room or disconnecting ends the link and shared progress. Your chamber and supplies stay in your save. Return to the same browser and address to use that save.
 
-Wi-Fi games use port 8734. To try two players on one computer, leave off the LAN option. Open [the local game](http://127.0.0.1:8733/) in a regular window and a private window so the saves stay separate. Stop the server with Ctrl+C when you finish.
+Wi-Fi games use TCP port 3000 by default for both the game and multiplayer. If a firewall blocks other devices, allow incoming TCP connections to this port from the trusted local network only. Changing the port gives the game a different browser address, so saves from an older address stay there.
+
+To try two players on one computer, leave off the LAN option. Open [the local game](http://127.0.0.1:8733/) in a regular window and a private window so the saves stay separate. Stop the server with Ctrl+C when you finish.
 
 ## Install the web app
 
